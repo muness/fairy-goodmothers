@@ -40,8 +40,7 @@ class BundleTest(unittest.TestCase):
 
     def launch(self, data_dir, extra_env=None):
         config = self.manifest["server"]["mcp_config"]
-        variables = {"__dirname": str(self.installed), "user_config.inventory_folder": str(data_dir),
-                     "user_config.browser_recipes_program": str(FAKE_BRIDGE)}
+        variables = {"__dirname": str(self.installed), "user_config.inventory_folder": str(data_dir)}
         command = [sys.executable if config["command"] == "python3" else config["command"]]
         command += [substitute(a, variables) for a in config["args"]]
         env = {k: substitute(v, variables) for k, v in config["env"].items()}
@@ -76,7 +75,7 @@ class BundleTest(unittest.TestCase):
 
     def test_installed_server_runs_one_photo_end_to_end(self):
         data = self.tmp / "inventory-b"
-        client = self.launch(data, {"FAKE_BRIDGE_FIXTURE": str(FIXTURES / "mcp-account-album.json"),
+        client = self.launch(data, {"BROWSER_RECIPES_BIN": str(FAKE_BRIDGE), "FAKE_BRIDGE_FIXTURE": str(FIXTURES / "mcp-account-album.json"),
                                     "FAKE_BRIDGE_LOG": str(self.tmp / "bundle-bridge.log")})
         client.initialize()
         synced = client.call("sync_album", {"album_link": ALBUM})

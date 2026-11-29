@@ -3,7 +3,7 @@ import base64
 import os
 import platform
 
-from . import __version__, bridge, imaging, intake
+from . import __version__, bridge, imaging, intake, onboarding
 from .mcp import Prompt, Tool, ToolError, text_result
 
 INSTRUCTIONS = """\
@@ -11,9 +11,17 @@ Fairy Goodmothers donation intake. A volunteer gives you a shared Google Photos 
 record what each photo's tags say and return a private inventory CSV. Work is saved photo by photo, so any \
 session can stop and a later one continues where it left off.
 
-Workflow:
-1. sync_album with the album link exactly as the volunteer gave it. It reads the photo list from the volunteer's \
-signed-in browser (Browser Recipes) and adds new photos to the to-do list; earlier work is kept.
+Start with sync_album and the album link, even if nothing else is set up yet: it saves the link and, if the browser \
+side isn't ready, returns the next setup step for this volunteer (install Browser Recipes from the Chrome Web Store, \
+approve the connection, switch it on, allow photos.google.com). Walk them through one step at a time in plain words, \
+give store links exactly as returned (never make one up), call check_setup after each step, and once it's ready call \
+sync_album again (no link needed). connect_browser changes files on the volunteer's computer: call it first without \
+confirm, explain what it shows, and use confirm=true only after the volunteer says yes. If setup reports that the \
+publisher is pending, say so plainly and stop; there is no workaround.
+
+Workflow once ready:
+1. sync_album reads the photo list from the volunteer's signed-in Chrome and adds new photos to the to-do list; \
+earlier work is kept.
 2. list_pending, then for each pending photo: view_photo (zoom in to read small tag text), then save_observation \
 right away, before viewing the next photo. A photo counts as done only once its observation is saved.
    - decision "item": the photo shows a donated dress or its tags. Give the printed values you can read \
@@ -29,6 +37,8 @@ unreadable_fields.
 4. review_batch, then build_inventory_csv (call again while it says "working"). Report the file path, the number \
 of rows, how many photos are done / pending / need review, and that the photo list only covers photos the browser \
 had loaded. Never call the inventory complete while photos are pending or need review.
+5. To put the results into the charity's Google Sheet, call sheet_directions and follow the volunteer's own \
+directions with the Google Sheets connector, showing proposed changes before writing.
 
 Privacy: photo and album links work like the album share link. Don't quote links, file contents, or album IDs in \
 chat unless the volunteer asks. Refer to photos by position number.
@@ -73,7 +83,18 @@ def _bridge_cli():
 
 # --------------------------------------------------------------------------- handlers
 
-@_guard
+def _setup_text(assessment, intro):
+    lines = [intro]
+    lines += [f"{n}. {step}" for n, step in enumerate(assessment["steps"], 1)]
+    if assessment.get("consent_needed"):
+        lines.append("Call connect_browser (without confirm) to show the volunteer exactly what it changes, and "
+                     "call it again with confirm=true only after they say yes.")
+    if not assessment.get("blocker"):
+        lines.append("When the volunteer says a step is done, call check_setup again; once it says ready, call "
+                     "sync_album (the album link is saved, so it can be left out).")
+    return "\n".join(lines)
+
+
 def check_setup(args, ctx):
     data = intake.data_dir()
     problems = []
@@ -98,35 +119,89 @@ def check_setup(args, ctx):
         enrichment = f"not available: {error}"
         problems.append(enrichment)
     try:
-        browser = bridge.status(bridge.find_cli(_bridge_cli()))
+        browser = onboarding.assess(bridge.find_cli(_bridge_cli()))
     except bridge.BridgeError as error:
-        browser = {"ready": False, "detail": str(error)}
-    if not browser["ready"]:
-        problems.append("Signed-in browser: " + browser["detail"])
+        browser = {"stage": "connection_program_missing", "ready": False, "blocker": True, "steps": [str(error)]}
     tool = imaging.backend()
-    if tool is None:
-        problems.append("No image tool for zooming into tags (macOS has `sips` built in; elsewhere install "
-                        "ImageMagick or Pillow). Photos still show at normal size.")
-    report = {"ready": not problems, "version": __version__, "python": platform.python_version(),
-              "inventory_folder": str(data), "inventory_folder_writable": writable, "progress_tracker": tracker,
-              "retailer_lookup": enrichment, "browser_recipes": browser, "image_tool": tool or "none",
+    saved = intake.pending_album()
+    report = {"ready": not problems and browser["ready"], "version": __version__,
+              "python": platform.python_version(), "inventory_folder": str(data),
+              "inventory_folder_writable": writable, "progress_tracker": tracker, "retailer_lookup": enrichment,
+              "browser": {k: browser.get(k) for k in ("stage", "ready", "blocker", "steps", "store_url",
+                                                      "consent_needed")},
+              "image_tool": tool or "none",
               "barcode_reader": "available" if imaging.decode_codes(b"") is not None else "not installed",
-              "problems": problems}
-    lines = ["Ready." if not problems else "Not ready yet:"] + [f"- {p}" for p in problems]
+              "saved_album_link": bool(saved), "problems": problems}
+    if report["ready"]:
+        lines = ["Ready." + (" An album link is saved from earlier: call sync_album to continue with it."
+                             if saved else "")]
+    elif browser["ready"]:
+        lines = ["Not ready yet:"] + [f"- {p}" for p in problems]
+    else:
+        lines = [_setup_text(browser, "Browser setup (stage: " + browser["stage"] + "):")]
+        lines += [f"- {p}" for p in problems]
     lines += [f"Inventory folder: {data}", f"Retailer lookup: {enrichment}",
-              f"Signed-in browser: {browser['detail']}", f"Image tool: {tool or 'none'}"]
+              f"Image tool: {tool or 'none (photos show at normal size; zoom needs sips, ImageMagick or Pillow)'}"]
     return text_result("\n".join(lines), structured=report)
+
+
+check_setup = _guard(check_setup)
+
+
+@_guard
+def connect_browser(args, ctx):
+    ident = onboarding.identity()
+    try:
+        if not args.get("confirm"):
+            steps = onboarding.plan(ident)
+            if steps["already_current"]:
+                return text_result("The browser connection is already set up and up to date. Call check_setup.",
+                                   structured={"status": "already_connected", **steps})
+            return text_result(onboarding.describe(steps) + "\n\nAsk the volunteer whether that's OK. Only if "
+                               "they agree, call connect_browser again with confirm=true.",
+                               structured={"status": "needs_consent", **steps})
+        done = onboarding.connect(ident)
+    except onboarding.SetupError as error:
+        raise ToolError(str(error))
+    text = ["Connected: Chrome can now start the Browser Recipes connection program for the Browser Recipes "
+            "extension only." + (f" The previous connection file was backed up to {done['backup']}."
+                                 if done["backup"] else ""),
+            "Next, the volunteer: " + onboarding.ALLOW_PROGRAMS,
+            "Then call check_setup."]
+    return text_result("\n".join(text), structured={"status": "connected", **done})
+
+
+@_guard
+def sheet_directions(args, ctx):
+    path, text, created = intake.sheet_directions()
+    latest = intake.latest_inventory_file()
+    lines = [("I created the volunteer's Google Sheets directions file from the starting template: " if created
+              else "The volunteer's Google Sheets directions (they can edit this file any time): ") + str(path),
+             "", text.strip(), ""]
+    lines.append(f"Latest inventory CSV: {latest}" if latest else "No inventory CSV has been built yet.")
+    lines.append("Use the Google Sheets connector to make the changes; show the proposed additions and conflicts and "
+                 "get the volunteer's OK before writing. If the Sheets connector isn't available, say so.")
+    return text_result("\n".join(lines), structured={"directions_file": str(path), "created": created,
+                                                     "inventory_csv": latest})
 
 
 @_guard
 def sync_album(args, ctx):
     link = args.get("album_link")
-    if not isinstance(link, str) or not link.strip():
-        raise ToolError("album_link is required: paste the shared album link from Google Photos.")
+    if link is not None and (not isinstance(link, str) or not link.strip()):
+        raise ToolError("album_link must be the shared album link from Google Photos.")
     tab = args.get("browser_tab_id")
     if tab is not None and not isinstance(tab, int):
         raise ToolError("browser_tab_id must be a whole number from Browser Recipes.")
-    result = intake.sync(link, tab, args.get("batch_name"), _bridge_cli(), ctx.progress)
+    try:
+        result = intake.sync(link, tab, args.get("batch_name"), _bridge_cli(), ctx.progress)
+    except intake.SetupNeeded as needed:
+        assessment = needed.assessment
+        intro = ("I saved the album link. Before I can read the album, Chrome needs one more thing set up:"
+                 if not assessment.get("blocker") else "I saved the album link, but setup can't continue yet:")
+        return text_result(_setup_text(assessment, intro), is_error=bool(assessment.get("blocker")),
+                           structured={"status": "setup_needed", **{k: assessment.get(k) for k in (
+                               "stage", "blocker", "steps", "store_url", "consent_needed")}})
     text = [f"Batch '{result['batch']}': the browser listed {result['listed_now']} photo(s) now "
             f"({result['new']} new, {result['already_known']} already known).",
             f"Known photos: {result['known']}. Done: {result['processed']}. Need review: {result['review']}. "
@@ -264,15 +339,25 @@ _FIELDS = list(intake.ITEM_FIELDS)
 
 TOOLS = [
     Tool("check_setup", "Check setup",
-         "Check that this computer is ready: inventory folder, progress tracker, retailer lookup, signed-in "
-         "browser connection (Browser Recipes), image tools. Use first, and whenever something fails.",
+         "Check what's ready and what the volunteer should do next: browser setup stage (Browser Recipes from the "
+         "Chrome Web Store, its connection, Google Photos access), inventory folder, retailer lookup. Call after each "
+         "setup step and whenever something fails.",
          {"type": "object", "properties": {}}, check_setup, {"readOnlyHint": True}),
+    Tool("connect_browser", "Connect Claude to Browser Recipes",
+         "Set up the connection between this Claude extension and the Browser Recipes extension in Chrome (adds "
+         "Chrome's connection file for the store-installed Browser Recipes only). Without confirm it only describes "
+         "the change; call with confirm=true only after the volunteer agrees.",
+         {"type": "object", "properties": {
+             "confirm": {"type": "boolean", "description": "true only after the volunteer said yes to the plan."}}},
+         connect_browser, {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True}),
     Tool("sync_album", "Sync album",
-         "Read the shared album's photo list from the volunteer's signed-in browser and add new photos to the "
-         "to-do list. Only metadata (photo IDs, links, taken times) — no pictures are downloaded. Safe to repeat; "
-         "earlier work is kept.",
-         {"type": "object", "required": ["album_link"], "properties": {
-             "album_link": {"type": "string", "description": "The shared album link exactly as the volunteer gave it."},
+         "Start here with the volunteer's album link, even before browser setup. Reads the shared album's photo "
+         "list from the signed-in Chrome and adds new photos to the to-do list (metadata only, no pictures). If the "
+         "browser side isn't ready, saves the link and returns the next setup step. Safe to repeat; earlier work is "
+         "kept.",
+         {"type": "object", "properties": {
+             "album_link": {"type": "string", "description": "The shared album link exactly as the volunteer gave "
+                                                             "it. Leave out to continue with the saved link."},
              "batch_name": {"type": "string", "description": "Short name for this donation batch, e.g. "
                                                              "'2026-11-29 donation'. Kept for later syncs."},
              "browser_tab_id": {"type": "integer", "description": "Browser Recipes tab ID, only if the volunteer "
@@ -337,6 +422,10 @@ TOOLS = [
              "wait_seconds": {"type": "number", "minimum": 0, "maximum": 55},
              "batch": _BATCH}},
          build_inventory_csv, {"readOnlyHint": False, "openWorldHint": True}),
+    Tool("sheet_directions", "Google Sheets directions",
+         "Get the volunteer's own, editable directions for putting inventory rows into the charity's Google Sheet "
+         "(created from a starting template the first time), plus the latest inventory CSV path.",
+         {"type": "object", "properties": {}}, sheet_directions, {"readOnlyHint": False, "idempotentHint": True}),
     Tool("list_batches", "List batches", "List the donation albums worked on from this computer, with progress.",
          {"type": "object", "properties": {}}, list_batches, {"readOnlyHint": True}),
 ]
@@ -346,15 +435,26 @@ def _intake_prompt(arguments):
     link = (arguments.get("album_link") or "").strip()
     return ("Please catalog this donation album for Fairy Goodmothers and give me the inventory CSV.\n"
             f"Album link: {link or '(ask me for it)'}\n"
-            "Follow the Fairy Goodmothers workflow: check setup, sync the album, go through the photos still to do "
-            "one at a time (save each before the next), then review and build the CSV. Tell me the file path, how "
-            "many photos are done or still to do, and which rows need checking.")
+            "Start with the album link. If my browser isn't set up yet, walk me through it one step at a time, then "
+            "continue with the same album. Go through the photos still to do one at a time (save each before the "
+            "next), then review and build the CSV. Tell me the file path, how many photos are done or still to do, "
+            "and which rows need checking.")
+
+
+def _sheet_prompt(arguments):
+    return ("Please put the latest donation inventory into our Google Sheet. Read my Google Sheets directions with "
+            "sheet_directions and follow them; show me the proposed additions and conflicts before changing "
+            "anything." + (f"\nSheet: {arguments['sheet']}" if (arguments.get("sheet") or "").strip() else ""))
 
 
 PROMPTS = [
     Prompt("catalog_donation_album", "Catalog a donation album",
-           "Turn a shared Google Photos donation album into the inventory CSV, picking up where the last session "
-           "stopped.",
+           "Turn a shared Google Photos donation album into the inventory CSV, setting up the browser first if "
+           "needed and picking up where the last session stopped.",
            [{"name": "album_link", "description": "Shared album link", "required": True}],
            _intake_prompt),
+    Prompt("update_google_sheet", "Update the inventory Google Sheet",
+           "Put the latest inventory rows into the charity's Google Sheet, following the volunteer's own directions.",
+           [{"name": "sheet", "description": "Sheet link or name (optional)", "required": False}],
+           _sheet_prompt),
 ]

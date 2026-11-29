@@ -30,7 +30,7 @@ from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 
-from . import album, bridge, imaging
+from . import album, bridge, imaging, onboarding
 
 ITEM_FIELDS = ("inventory_number", "style", "tagged_color", "us_size", "retail_id", "code128_value", "tag_qr_url")
 BASE_COLUMNS = ("inventory_number", "donation_batch", "style", "tagged_color", "us_size", "retail_id",
@@ -187,8 +187,39 @@ def counts(album_id):
     return tally
 
 
+class SetupNeeded(Exception):
+    """The browser side isn't ready; carries onboarding.assess()'s stage and next steps."""
+
+    def __init__(self, assessment):
+        super().__init__(assessment["stage"])
+        self.assessment = assessment
+
+
+def _pending_file():
+    return data_dir() / "pending-album.json"
+
+
+def pending_album():
+    return read_json(_pending_file())
+
+
+def _remember_album(album_link, batch):
+    write_private(_pending_file(), json.dumps({"album_link": album_link, "batch_name": batch, "saved_at": _now()}))
+
+
+def _forget_album(album_link):
+    saved = pending_album()
+    if saved and saved.get("album_link") == album_link:
+        os.unlink(_pending_file())
+
+
 def sync(album_link, tab_id=None, batch=None, bridge_cli=None, progress=None):
     progress = progress or (lambda message: None)
+    if not album_link:
+        saved = pending_album()
+        if not saved:
+            raise IntakeError("Please give the shared album link (it starts with https://photos.google.com/share/).")
+        album_link, batch = saved["album_link"], batch or saved.get("batch_name")
     try:
         link = album.parse_link(album_link)
     except album.AlbumError as error:
@@ -196,12 +227,20 @@ def sync(album_link, tab_id=None, batch=None, bridge_cli=None, progress=None):
     if link.kind == "own-album":
         raise IntakeError("This is a photos.google.com/album/ link, which opens only for the album's owner. Open "
                           "the album from 'Shared' and copy the photos.google.com/share/ link instead.")
+    _remember_album(album_link, batch)  # so setup can stop and resume with the same album
     cli = bridge.find_cli(bridge_cli)
-    if cli is None:
-        raise IntakeError("Browser Recipes isn't installed on this computer, so I can't read the album from your "
-                          "signed-in browser.\n" + bridge.SETUP_STEPS)
-    progress("Asking the signed-in browser which photos the album shows…")
-    tab, rows = bridge.read_album(cli, link.album_id, tab_id)
+    progress("Checking the connection to Chrome…")
+    assessment = onboarding.assess(cli)
+    if not assessment["ready"]:
+        raise SetupNeeded(assessment)
+    try:
+        progress("Asking the signed-in browser which photos the album shows…")
+        tab, rows = bridge.read_album(cli, link.album_id, tab_id)
+    except bridge.BridgeError as error:
+        if bridge.disconnected(error):
+            raise SetupNeeded(onboarding.assess(cli))
+        raise
+    _forget_album(album_link)
     album_id = link.album_id or bridge.album_of(rows[0]["photo_link"])
     listed, skipped = [], 0
     for row in rows:
@@ -277,7 +316,8 @@ def _download(album_id, photo, bridge_cli, progress):
     st = state()
     cli = bridge.find_cli(bridge_cli)
     if cli is None:
-        raise IntakeError("Browser Recipes isn't installed on this computer.\n" + bridge.SETUP_STEPS)
+        raise IntakeError("The Browser Recipes connection program is missing from this extension. Reinstall the "
+                          "Fairy Goodmothers extension.")
     tab = album_settings().get(album_id, {}).get("tab")
     try:
         if tab is None:
@@ -709,3 +749,50 @@ def build(album_id, enrich=True, wait_seconds=45, progress=None):
     result.update(status="done", file=str(final_path.resolve()), enriched=True, columns=len(columns) + len(added),
                   retailer_columns_added=len(added), retailer_status_counts=statuses, warnings=warnings)
     return result
+
+
+# --------------------------------------------------------------------------- Google Sheets directions
+
+SHEET_DIRECTIONS_TEMPLATE = """\
+# Google Sheets directions for donation inventory
+
+These are the inventory coordinator's own directions. Edit this file whenever the spreadsheet changes:
+Claude reads it each time you ask it to update the Sheet. (Claude uses its Google Sheets connector for
+the changes; the inventory CSV on this computer stays the source.)
+
+## What to do when I ask to sync a donation
+
+When I ask to sync a donation, use the Sheet and tab I give you. Match on the dress tag in the
+Inventory Number column. If more than one row matches, put the dress on my review list. Add missing
+dresses, fill empty product fields on matching rows, and preserve formulas, volunteer notes, and
+existing values. Show me the proposed additions and conflicts before applying them.
+
+## Decide before the first sync (fill these in)
+
+- Sheet and tab:
+- Do we ever reuse dress numbers? Is a season or batch part of the key?
+- Column mapping (CSV column -> Sheet header):
+- Columns Claude may fill:
+- Who should see photo links (leave them out of the Sheet if unsure):
+
+## Notes
+
+- A failed write can be retried from the saved inventory CSV without looking at the photos again.
+- Rows marked in review_note need a person before they go into the Sheet.
+"""
+
+
+def sheet_directions():
+    """Return (path, text, created): the volunteer-editable directions file in the inventory folder."""
+    path = data_dir() / "Google Sheets directions.md"
+    created = False
+    if not path.exists():
+        write_private(path, SHEET_DIRECTIONS_TEMPLATE)
+        created = True
+    return path, path.read_text(encoding="utf-8"), created
+
+
+def latest_inventory_file():
+    folder = data_dir() / "inventory"
+    files = sorted(folder.glob("*-inventory.csv"), key=lambda p: p.stat().st_mtime) if folder.is_dir() else []
+    return str(files[-1].resolve()) if files else None

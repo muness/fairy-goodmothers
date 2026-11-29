@@ -18,8 +18,8 @@ from mcp_support import FAKE_BRIDGE, FIXTURES, ROOT, McpStdioClient, images_of, 
 
 FAKES = ROOT / "tests" / "fakes"
 ALBUM = "https://photos.google.com/share/SYNTH-ALBUM-B"
-TOOL_NAMES = ["check_setup", "sync_album", "list_pending", "view_photo", "save_observation", "review_batch",
-              "build_inventory_csv", "list_batches"]
+TOOL_NAMES = ["check_setup", "connect_browser", "sync_album", "list_pending", "view_photo", "save_observation",
+              "review_batch", "build_inventory_csv", "sheet_directions", "list_batches"]
 
 
 class DesktopServerTest(unittest.TestCase):
@@ -77,7 +77,7 @@ class DesktopServerTest(unittest.TestCase):
             self.assertEqual(tool["inputSchema"]["type"], "object")
             self.assertTrue(tool["description"])
         prompts = client.request("prompts/list")["result"]["prompts"]
-        self.assertEqual(prompts[0]["name"], "catalog_donation_album")
+        self.assertEqual([p["name"] for p in prompts], ["catalog_donation_album", "update_google_sheet"])
         got = client.request("prompts/get", {"name": "catalog_donation_album",
                                              "arguments": {"album_link": ALBUM}})["result"]
         self.assertIn(ALBUM, got["messages"][0]["content"]["text"])
@@ -149,7 +149,7 @@ class DesktopServerTest(unittest.TestCase):
                                           "retail_id", "code128_value", "tag_photo_url", "tag_photo_taken",
                                           "overall_photo_url", "tag_qr_url", "review_note"])
         # Links stay in the private file, never in what Claude is told.
-        self.assertNotIn("photos.google.com", "".join(client.raw_stdout))
+        self.assertNotIn("photos.google.com/share", "".join(client.raw_stdout))
 
     def test_fetch_counts_first_run_resume_second_run_and_forced_retry(self):
         client = self.server()
@@ -245,15 +245,15 @@ class DesktopServerTest(unittest.TestCase):
 
     # ------------------------------------------------------------------ clear errors
 
-    def test_bridge_without_google_photos_adapter_names_the_cause(self):
+    def test_bridge_without_google_photos_access_gives_the_next_step(self):
         client = self.server("mcp-no-adapters.json")
         result = client.call("sync_album", {"album_link": ALBUM})
-        self.assertTrue(result["isError"])
-        text = text_of(result)
-        self.assertIn("Google Photos adapter isn't installed and granted", text)
-        self.assertIn("https://photos.google.com", text)
+        self.assertFalse(result["isError"], "a setup step is guidance, not a failure")
+        self.assertEqual(result["structuredContent"]["stage"], "google_photos_access")
+        self.assertIn("photos.google.com", text_of(result))
+        self.assertTrue((self.data / "pending-album.json").exists(), "the album link is kept for later")
         self.assertFalse((self.data / "albums.json").exists())
-        self.assertIn("Not ready", text_of(client.call("check_setup")))
+        self.assertIn("google_photos_access", text_of(client.call("check_setup")))
 
     def test_no_album_tab_is_explained(self):
         result = self.server("mcp-no-album-tab.json").call("sync_album", {"album_link": ALBUM})
@@ -262,11 +262,9 @@ class DesktopServerTest(unittest.TestCase):
 
     def test_missing_fetch_recipe_is_explained(self):
         client = self.server("mcp-list-only-catalog.json")
-        self.sync(client)
-        result = client.call("view_photo", {"position": 1})
-        self.assertTrue(result["isError"])
-        self.assertIn("fetch-shared-album-photo", text_of(result))
-        self.assertIn("fetch-shared-album-photo", text_of(client.call("check_setup")))
+        result = client.call("sync_album", {"album_link": ALBUM})
+        self.assertEqual(result["structuredContent"]["stage"], "google_photos_access")
+        self.assertIn("chrome://extensions", text_of(result))
 
     def test_missing_browser_recipes_program(self):
         result = self.server(BROWSER_RECIPES_BIN=str(self.tmp / "missing")).call("sync_album", {"album_link": ALBUM})

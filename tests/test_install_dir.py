@@ -1,9 +1,9 @@
 """Checks on install/: the downloadable installers committed to this private repository.
 
 - The committed .mcpb is byte-identical to a fresh build of the current sources (so it is never stale).
-- SHA256SUMS matches every file and lists exactly the three installers.
-- The recipe file is only the reviewed Google Photos adapter with its two read-only recipes.
-- Nothing in the folder (including inside the zips) holds album/photo IDs, share keys, local paths or emails.
+- SHA256SUMS matches the installer.
+- The volunteer path has only the Claude extension: no browser extension ZIP or recipe JSON (Chrome Web Store only).
+- Nothing in the folder (including inside the .mcpb) holds album/photo IDs, share keys, local paths or emails.
 """
 import hashlib
 import io
@@ -28,10 +28,14 @@ def installers():
 
 
 class InstallDirTest(unittest.TestCase):
-    def test_exactly_one_of_each_installer(self):
-        kinds = [p.suffix for p in installers()]
-        self.assertEqual(sorted(kinds), [".json", ".mcpb", ".zip"], [p.name for p in installers()])
-        self.assertTrue((INSTALL / "README.md").is_file())
+    def test_only_the_claude_extension_is_offered(self):
+        self.assertEqual([p.suffix for p in installers()], [".mcpb"], [p.name for p in installers()])
+        self.assertEqual(sorted(p.name for p in INSTALL.iterdir()),
+                         sorted(["README.md", "SHA256SUMS"] + [p.name for p in installers()]))
+        guide = (INSTALL / "README.md").read_text()
+        for banned in ("Load unpacked", "pipx", "Installed library"):
+            self.assertNotIn(f"choose {banned}", guide)
+        self.assertNotIn("browser-recipes install", guide)
 
     def test_checksums(self):
         listed = {}
@@ -53,30 +57,16 @@ class InstallDirTest(unittest.TestCase):
             self.assertEqual(fresh.read_bytes(), committed.read_bytes(),
                              "install/ .mcpb is stale: run python3 desktop/build-mcpb --out install")
 
-    def test_recipe_file_is_only_the_reviewed_google_photos_adapter(self):
-        bundle = json.loads(next(p for p in installers() if p.suffix == ".json").read_text())
-        self.assertEqual([a["id"] for a in bundle["adapters"]], ["google-photos"])
-        self.assertEqual(bundle.get("workflows", []), [])
-        adapter = bundle["adapters"][0]
-        self.assertEqual(adapter["origin"], "https://photos.google.com")
-        self.assertEqual(adapter["paths"], ["/share/"])
-        recipes = {r["id"]: r for r in adapter["recipes"]}
-        self.assertEqual(sorted(recipes), ["fetch-shared-album-photo", "list-shared-album-photos"])
-        for recipe in recipes.values():
-            self.assertEqual(recipe["effect"], "read")
-        self.assertEqual(recipes["fetch-shared-album-photo"]["inputs"], {"photo-url": {"type": "string",
-                                                                                       "required": True}})
-        self.assertEqual([s["op"] for s in recipes["fetch-shared-album-photo"]["steps"]], ["readImage"])
-        self.assertEqual(set(adapter["media"]["origins"]), {"https://photos.fife.usercontent.google.com",
-                                                            "https://lh3.googleusercontent.com"})
-
-    def test_browser_extension_zip(self):
-        archive = zipfile.ZipFile(next(p for p in installers() if p.suffix == ".zip"))
-        manifest = json.loads(archive.read("manifest.json"))
-        self.assertEqual(manifest["name"], "Browser Recipes")
-        self.assertEqual(manifest["manifest_version"], 3)
-        self.assertIn("nativeMessaging", manifest["permissions"])
-        self.assertFalse([n for n in archive.namelist() if n.startswith(("/", "..")) or "/../" in n])
+    def test_bundle_carries_the_connection_program_and_store_identity(self):
+        bundle = zipfile.ZipFile(next(p for p in installers() if p.suffix == ".mcpb"))
+        names = set(bundle.namelist())
+        for name in ("store-identity.json", "server/vendor/browser_recipes/browser_recipes.py",
+                     "server/vendor/browser_recipes/bridge_transport.py", "server/vendor/browser_recipes/LICENSE",
+                     "server/fgm/onboarding.py"):
+            self.assertIn(name, names)
+        ident = json.loads(bundle.read("store-identity.json"))
+        if ident["status"] != "published":
+            self.assertIsNone(ident["chrome_web_store_id"], "no temporary or unpacked ID ships in the bundle")
 
     def test_no_private_data_anywhere(self):
         def scan(name, data):

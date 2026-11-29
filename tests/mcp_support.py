@@ -9,6 +9,7 @@ import queue
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -16,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SERVER = ROOT / "desktop" / "server" / "fgm_server.py"
 FAKE_BRIDGE = ROOT / "tests" / "fake-browser-recipes"
 FIXTURES = ROOT / "tests" / "fixtures"
+PENDING_IDENTITY = FIXTURES / "store-identity-pending.json"
 
 # A 16x12 solid-colour JPEG generated for these tests.
 TINY_JPEG = base64.b64decode(
@@ -71,7 +73,13 @@ class McpStdioClient:
     """Speaks MCP to the server over its stdin/stdout, exactly as Claude Desktop does."""
 
     def __init__(self, env=None, extra_pythonpath=(), command=None):
-        full_env = {k: v for k, v in os.environ.items() if not k.startswith(("FGM_", "NEO_", "BROWSER_RECIPES"))}
+        full_env = {k: v for k, v in os.environ.items()
+                    if not k.startswith(("FGM_", "NEO_", "BROWSER_RECIPES", "XDG_RUNTIME_DIR"))}
+        # Never let a test reach a real Browser Recipes connection: the bundled client finds the bridge socket
+        # under XDG_RUNTIME_DIR, so point it at an empty private folder unless the test supplies one.
+        self._runtime = tempfile.mkdtemp(prefix="fgm-runtime-")
+        full_env["XDG_RUNTIME_DIR"] = self._runtime
+        full_env["FGM_STORE_IDENTITY"] = str(PENDING_IDENTITY)
         full_env.update(env or {})
         if extra_pythonpath:
             full_env["PYTHONPATH"] = os.pathsep.join(str(p) for p in extra_pythonpath)

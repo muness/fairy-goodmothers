@@ -9,8 +9,8 @@ import binascii
 import json
 import os
 import re
-import shutil
 import subprocess
+import sys
 from datetime import datetime
 from urllib.parse import urlparse
 
@@ -18,15 +18,11 @@ ADAPTER_ID = "google-photos"
 RECIPE_ID = "list-shared-album-photos"
 FETCH_RECIPE_ID = "fetch-shared-album-photo"
 TIMEOUT = 120
-COMMON_LOCATIONS = ("~/.local/bin/browser-recipes", "/opt/homebrew/bin/browser-recipes",
-                    "/usr/local/bin/browser-recipes")
+BUNDLED_CLI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vendor", "browser_recipes",
+                           "browser-recipes")
 
-SETUP_STEPS = (
-    "1. In the browser, open Browser Recipes → Installed library and install the catalog that contains the "
-    "Google Photos adapter (google-photos).\n"
-    "2. Approve the browser's permission prompt for https://photos.google.com.\n"
-    "3. In Browser Recipes settings, keep \"Allow programs on this computer to run recipes\" turned on.\n"
-    "4. Open the shared album in that browser, in grid view, and scroll to the bottom so every photo loads.")
+SETUP_STEPS = ("Ask Claude to check setup: it walks you through installing Browser Recipes from the Chrome Web "
+               "Store and connecting it, one step at a time.")
 
 
 class BridgeError(Exception):
@@ -34,28 +30,29 @@ class BridgeError(Exception):
 
 
 def find_cli(configured=None):
+    """Command (argv list) for the Browser Recipes command-line client.
+
+    Normally the copy bundled with this extension (vendor/browser_recipes), run with this Python. It talks to
+    whichever Browser Recipes connection is running in Chrome. BROWSER_RECIPES_BIN overrides it.
+    """
     if configured and not configured.startswith("${"):
         path = os.path.expanduser(configured)
         if os.path.isfile(path) and os.access(path, os.X_OK):
-            return path
+            return [path]
         raise BridgeError(f"The Browser Recipes program set in the extension settings wasn't found: {configured}")
-    found = shutil.which("browser-recipes")
-    if found:
-        return found
-    for candidate in COMMON_LOCATIONS:
-        path = os.path.expanduser(candidate)
-        if os.path.isfile(path) and os.access(path, os.X_OK):
-            return path
+    if os.path.isfile(BUNDLED_CLI):
+        return [sys.executable, BUNDLED_CLI]
     return None
 
 
 def call(cli, command, args):
+    cli = [cli] if isinstance(cli, str) else list(cli)
     try:
-        done = subprocess.run([cli, command, json.dumps(args)], capture_output=True, text=True, timeout=TIMEOUT)
+        done = subprocess.run(cli + [command, json.dumps(args)], capture_output=True, text=True, timeout=TIMEOUT)
     except FileNotFoundError:
-        raise BridgeError(f"Browser Recipes program not found: {cli}")
+        raise BridgeError(f"Browser Recipes program not found: {cli[-1]}")
     except subprocess.TimeoutExpired:
-        raise BridgeError("The browser didn't answer in time. Check that the browser is open.")
+        raise BridgeError("The browser didn't answer in time. Check that Chrome is open.")
     for stream in (done.stdout, done.stderr):
         try:
             parsed = json.loads(stream)
@@ -69,6 +66,12 @@ def call(cli, command, args):
     detail = (done.stderr or done.stdout or "").strip().splitlines()
     raise BridgeError(f"Browser Recipes gave an unexpected reply (exit {done.returncode})"
                       + (f": {detail[-1][:200]}" if detail else "."))
+
+
+def disconnected(error):
+    """True when the CLI couldn't reach a running connection (Chrome closed, or the bridge switched off)."""
+    text = str(error)
+    return "Bridge disconnected" in text or "BRIDGE_ERROR" in text
 
 
 def album_of(link):
@@ -196,28 +199,6 @@ def read_album(cli, album_id, tab_id=None):
                           + "). Give the album link so I can pick the right one.")
     # The same album open in several tabs: use the one that has loaded the most photos.
     return max(found, key=lambda tab_photos: len(tab_photos[1]))
-
-
-def status(cli):
-    """Short readiness summary for check_setup."""
-    if not cli:
-        return {"ready": False, "detail": "Browser Recipes program not found on this computer (optional)."}
-    try:
-        catalog = call(cli, "catalog", {})
-    except BridgeError as error:
-        return {"ready": False, "detail": str(error)}
-    if not _has_google_photos(catalog):
-        return {"ready": False, "detail": "Google Photos adapter not installed and granted.\n" + SETUP_STEPS}
-    try:
-        tabs = call(cli, "tabs", {})
-    except BridgeError as error:
-        return {"ready": False, "detail": str(error)}
-    count = sum(1 for t in tabs or [] if ADAPTER_ID in (t.get("adapterIds") or []))
-    if not has_recipe(catalog, FETCH_RECIPE_ID):
-        return {"ready": False, "detail": "Google Photos adapter granted, but the 'fetch-shared-album-photo' recipe "
-                "isn't installed, so photos can be listed but not viewed. Install the updated Google Photos catalog "
-                f"in Browser Recipes → Installed library. ({count} Google Photos tab(s) open.)"}
-    return {"ready": True, "detail": f"Google Photos adapter and recipes ready; {count} Google Photos tab(s) open."}
 
 
 _LABEL_TIME = re.compile(

@@ -11,13 +11,18 @@ Both read the album through **Browser Recipes**, which runs in the volunteer's o
 
 ### What the volunteer needs (one time)
 
-**Installers and step-by-step setup: [install/README.md](install/README.md).** That folder holds the tested files: the `.mcpb`, the Browser Recipes extension build, and the Google Photos recipe file, with checksums. In short:
+**Two normal installs: one in Claude, one in Chrome. Step-by-step guide: [install/README.md](install/README.md).** That guide includes the current store status: Browser Recipes isn't in the Chrome Web Store yet, so it isn't ready for volunteers.
 
-1. **Browser Recipes** in the browser where they're signed in to Google Photos, with its terminal bridge set up. `browser-recipes tabs` should print JSON. [Bridge setup](https://github.com/open-horizon-labs/browser-recipes/blob/main/bridge/README.md)
-2. In Browser Recipes settings, **Allow programs on this computer to run recipes** is on, the **Google Photos** adapter is installed with both recipes, *list-shared-album-photos* and *fetch-shared-album-photo*, and access to `https://photos.google.com` is granted.
-3. **Claude Desktop on a Mac.** Double-click `fairy-goodmothers-<version>.mcpb` and click **Install**. Choose an inventory folder (default: `Documents/Fairy Goodmothers`). If macOS asks to install the command line developer tools, click **Install**: they provide the `python3` the extension runs on.
+1. **Claude Desktop on a Mac.** Double-click `install/fairy-goodmothers-<version>.mcpb` and click **Install**. Choose an inventory folder (default: `Documents/Fairy Goodmothers`). If macOS asks to install the command line developer tools, click **Install**: they provide the `python3` the extension runs on.
+2. **Start with the album link.** Claude saves it, then takes her through the browser side one step at a time:
+   - add Browser Recipes from the Chrome Web Store;
+   - with her OK, connect it to Claude (`connect_browser`);
+   - switch on **Allow programs on this computer to run recipes**;
+   - allow photos.google.com.
 
-Then ask Claude to **check setup**. It names anything that's missing, such as an adapter that isn't granted, a recipe that isn't installed, or a folder that can't be written.
+   Once everything is ready, Claude carries on with the same album.
+
+The extension bundles the Browser Recipes connection program (its native messaging host and command-line client, `desktop/server/vendor/browser_recipes`, pinned to an upstream commit with hashes). That's why the volunteer needs no Terminal or pipx. The connection allows only the extension ID the Chrome Web Store issued, as recorded by the publisher in `desktop/store-identity.json`. Until that file says `published`, setup stops with a clear "publisher pending" message.
 
 To make the `.mcpb` file:
 
@@ -26,11 +31,11 @@ python3 desktop/build-mcpb                  # → dist/fairy-goodmothers-<versio
 python3 desktop/build-mcpb --out install    # refresh the committed installer (see install/README.md)
 ```
 
-It bundles the server with `incremental_state.py` and `enrichment.py`. It's all standard-library Python, so nothing else gets installed. If `npx` is available, the build also runs the official `mcpb validate` on the manifest.
+It bundles the server with `incremental_state.py`, `enrichment.py`, the vendored connection program, and `store-identity.json`. It's all standard-library Python, so nothing else gets installed. If `npx` is available, the build also runs the official `mcpb validate` on the manifest.
 
 ### Using it
 
-Open the album in the browser in grid view and scroll to the bottom so every photo has loaded. Then, in Claude Desktop:
+Open the album in Chrome in grid view and scroll to the bottom so every photo has loaded. (On a first run, Claude handles browser setup first. See above.) Then, in Claude Desktop:
 
 > Catalog this donation album: https://photos.google.com/share/…
 
@@ -60,6 +65,8 @@ Everything stays in the inventory folder, readable only by the volunteer's accou
 
 The first 12 CSV columns are `inventory_number, donation_batch, style, tagged_color, us_size, retail_id, code128_value, tag_photo_url, tag_photo_taken, overall_photo_url, tag_qr_url, review_note`. Then come `photo_links` (every photo of that dress), the photo positions and how they were linked, the uncertain fields, and the retailer columns. To open it in Google Sheets, use File → Import → Upload, and turn off "Convert text to numbers, dates, and formulas" so IDs keep their leading zeros.
 
+To put rows into the charity's Google Sheet from the same chat, use the **Update the inventory Google Sheet** prompt. Claude reads the volunteer's own directions (`sheet_directions` creates `Google Sheets directions.md` in the inventory folder from a starting template, and she can edit it any time). It then uses Claude's Google Sheets connector, showing the proposed additions and conflicts before writing.
+
 Photo links work like the album's share link, so Claude doesn't repeat them in chat unless asked.
 
 ### Limits
@@ -85,7 +92,7 @@ Add this to Claude Desktop's `claude_desktop_config.json` (Settings → Develope
 }
 ```
 
-Set `"env": {"FGM_DATA_DIR": "/some/folder"}` to use another folder, or set `BROWSER_RECIPES_BIN` if `browser-recipes` isn't in `~/.local/bin`, `/opt/homebrew/bin`, or `/usr/local/bin`.
+Set `"env": {"FGM_DATA_DIR": "/some/folder"}` to use another folder. To use a separately installed `browser-recipes` command instead of the bundled one, set `BROWSER_RECIPES_BIN` to its path.
 
 ## album-links
 

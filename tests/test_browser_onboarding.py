@@ -1,0 +1,347 @@
+"""Browser onboarding from inside Claude, with synthetic data only.
+
+A fake home folder stands in for the volunteer's Mac (Chrome's Library folder, its profiles and
+NativeMessagingHosts). The store identity comes from synthetic files. The last test runs the bundled
+Browser Recipes connection program exactly as Chrome would (via the native-host launcher that
+connect_browser installs), answers its native messages as a fake extension, and drives the MCP
+server through check_setup -> sync_album (resuming the saved link) -> view_photo.
+"""
+import base64
+import json
+import os
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from mcp_support import FIXTURES, ROOT, TINY_JPEG, McpStdioClient, images_of, text_of
+
+sys.path.insert(0, str(ROOT / "desktop" / "server"))
+from fgm import onboarding  # noqa: E402
+
+EXT_ID = "abcdefghijklmnopabcdefghijklmnop"  # synthetic, 32 letters a-p
+STORE_URL = f"https://chromewebstore.google.com/detail/browser-recipes/{EXT_ID}"
+ALBUM = "https://photos.google.com/share/SYNTH-ALBUM-C"
+CHROME = Path("Library/Application Support/Google/Chrome")
+HOST = "org.openhorizonlabs.tab_recipes"
+
+
+def identity(path, **changes):
+    data = {"status": "published", "chrome_web_store_id": EXT_ID, "chrome_web_store_url": STORE_URL,
+            "native_host_name": HOST, "minimum_extension_version": None}
+    data.update(changes)
+    path.write_text(json.dumps(data))
+    return path
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.identity = identity(self.tmp / "identity.json")
+        self.runtime = Path(tempfile.mkdtemp(prefix="fgm-rt-"))
+        self.env = {"HOME": str(self.home), "FGM_TEST_PLATFORM": "darwin", "FGM_STORE_IDENTITY": str(self.identity),
+                    "XDG_RUNTIME_DIR": str(self.runtime), "FGM_DATA_DIR": str(self.tmp / "inventory")}
+        self.patch = mock.patch.dict(os.environ, self.env)
+        self.patch.start()
+        self.clients = []
+
+    def tearDown(self):
+        for client in self.clients:
+            client.close()
+        self.patch.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+        shutil.rmtree(self.runtime, ignore_errors=True)
+
+    def chrome(self, profiles=("Default",), with_extension=("Default",)):
+        base = self.home / CHROME
+        for folder in profiles:
+            (base / folder).mkdir(parents=True, exist_ok=True)
+        info = {f: {"name": "Volunteer" if f == "Default" else f"Person {f[-1]}"} for f in profiles}
+        (base / "Local State").write_text(json.dumps({"profile": {"info_cache": info}}))
+        for folder in with_extension:
+            version = base / folder / "Extensions" / EXT_ID / "1.2.0_0"
+            version.mkdir(parents=True)
+            (version / "manifest.json").write_text('{"name": "Browser Recipes"}')
+        return base
+
+    def server(self):
+        client = McpStdioClient(env=self.env)
+        client.initialize()
+        self.clients.append(client)
+        return client
+
+
+class IdentityTest(Fixture):
+    def test_published_identity(self):
+        ident = onboarding.identity()
+        self.assertTrue(ident["published"])
+        self.assertEqual((ident["extension_id"], ident["store_url"]), (EXT_ID, STORE_URL))
+
+    def test_only_real_store_ids_are_accepted(self):
+        for changes in ({"status": "pending"}, {"status": "in_review"}, {"chrome_web_store_id": "*"},
+                        {"chrome_web_store_id": "ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP"},
+                        {"chrome_web_store_id": "abcdefghijklmnopabcdefghijklmnoq"},
+                        {"chrome_web_store_url": "https://example.com/" + EXT_ID},
+                        {"chrome_web_store_url": STORE_URL.replace(EXT_ID, "p" * 32)},
+                        {"native_host_name": ""}):
+            identity(self.identity, **changes)
+            ident = onboarding.identity()
+            self.assertFalse(ident["published"], changes)
+            self.assertIsNone(ident["extension_id"], changes)
+            self.assertIsNone(ident["store_url"], changes)
+
+    def test_shipped_identity_is_pending_until_the_publisher_fills_it_in(self):
+        shipped = json.loads((ROOT / "desktop" / "store-identity.json").read_text())
+        if shipped["status"] != "published":
+            self.assertIsNone(shipped["chrome_web_store_id"])
+            self.assertIsNone(shipped["chrome_web_store_url"])
+        self.assertEqual(shipped["native_host_name"], HOST)
+
+
+class StagesTest(Fixture):
+    def stage(self):
+        return onboarding.assess(None)
+
+    def test_publisher_pending_is_a_clear_hard_stop(self):
+        identity(self.identity, status="pending", chrome_web_store_id=None, chrome_web_store_url=None)
+        self.chrome()
+        result = self.stage()
+        self.assertEqual((result["stage"], result["blocker"], result["store_url"]), ("publisher_pending", True, None))
+        with self.assertRaises(onboarding.SetupError) as caught:
+            onboarding.plan()
+        self.assertIn("isn't available from the Chrome Web Store yet", str(caught.exception))
+
+    def test_fresh_mac_without_chrome(self):
+        self.assertEqual(self.stage()["stage"], "chrome_missing")
+
+    def test_chrome_without_the_extension_gets_the_store_link(self):
+        self.chrome(with_extension=())
+        result = self.stage()
+        self.assertEqual(result["stage"], "extension_missing")
+        self.assertIn(STORE_URL, result["steps"][0])
+
+    def test_unpacked_or_other_ids_dont_count(self):
+        base = self.chrome(with_extension=())
+        (base / "Default" / "Extensions" / ("p" * 32) / "1.0.0_0").mkdir(parents=True)
+        (base / "Default" / "Extensions" / ("p" * 32) / "1.0.0_0" / "manifest.json").write_text("{}")
+        self.assertEqual(self.stage()["stage"], "extension_missing")
+
+    def test_installed_extension_needs_consent_to_connect(self):
+        self.chrome(profiles=("Default", "Profile 2"), with_extension=("Profile 2",))
+        result = self.stage()
+        self.assertEqual(result["stage"], "connection_missing")
+        self.assertTrue(result["consent_needed"])
+        steps = onboarding.plan()
+        self.assertEqual(steps["profiles"], [{"name": "Person 2", "extension_version": "1.2.0_0"}])
+        self.assertEqual(steps["allowed_extension"], f"chrome-extension://{EXT_ID}/")
+        self.assertFalse((self.home / CHROME / "NativeMessagingHosts").exists(), "planning writes nothing")
+
+    def test_connect_writes_exactly_one_manifest_for_the_store_id(self):
+        base = self.chrome()
+        done = onboarding.connect()
+        manifest = json.loads((base / "NativeMessagingHosts" / f"{HOST}.json").read_text())
+        self.assertEqual(manifest["allowed_origins"], [f"chrome-extension://{EXT_ID}/"])
+        self.assertEqual(manifest["name"], HOST)
+        self.assertEqual(manifest["type"], "stdio")
+        launcher = Path(manifest["path"])
+        self.assertTrue(launcher.is_relative_to(self.home) if hasattr(launcher, "is_relative_to")
+                        else str(launcher).startswith(str(self.home)))
+        self.assertTrue(os.access(launcher, os.X_OK))
+        folder = launcher.parent
+        self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
+        for name in onboarding.HOST_FILES:
+            self.assertEqual((folder / name).read_bytes(), (onboarding.VENDOR / name).read_bytes())
+        self.assertIsNone(done["backup"])
+        self.assertEqual(self.stage()["stage"], "connection_off", "connected but not switched on yet")
+        self.assertIn("Allow programs on this computer", self.stage()["steps"][0])
+        # Nothing else under Chrome's folder was created or changed.
+        written = sorted(str(p.relative_to(base)) for p in base.rglob("*") if p.is_file())
+        self.assertEqual(written, ["Default/Extensions/" + EXT_ID + "/1.2.0_0/manifest.json", "Local State",
+                                   f"NativeMessagingHosts/{HOST}.json"])
+
+    def test_existing_connection_file_is_backed_up_and_reconnect_is_idempotent(self):
+        base = self.chrome()
+        hosts = base / "NativeMessagingHosts"
+        hosts.mkdir()
+        (hosts / f"{HOST}.json").write_text('{"name": "%s", "path": "/elsewhere", "allowed_origins": '
+                                            '["chrome-extension://%s/"]}' % (HOST, "p" * 32))
+        self.assertTrue(onboarding.plan()["replaces_existing"])
+        done = onboarding.connect()
+        self.assertIn("/elsewhere", Path(done["backup"]).read_text())
+        self.assertIsNone(onboarding.connect()["backup"], "same content: no new backup")
+        self.assertTrue(onboarding.plan()["already_current"])
+
+    def test_extension_update_marks_the_connection_outdated(self):
+        self.chrome()
+        onboarding.connect()
+        version_file = onboarding.connection_dir() / "VERSION.json"
+        data = json.loads(version_file.read_text())
+        data["fingerprint"] = "from-an-older-extension"
+        version_file.write_text(json.dumps(data))
+        result = self.stage()
+        self.assertEqual(result["stage"], "connection_outdated")
+        self.assertTrue(result["consent_needed"])
+
+    def test_identity_change_requires_reconnect(self):
+        self.chrome()
+        onboarding.connect()
+        other = "p" * 32
+        identity(self.identity, chrome_web_store_id=other, chrome_web_store_url=STORE_URL.replace(EXT_ID, other))
+        base = self.home / CHROME
+        (base / "Default" / "Extensions" / other / "2.0.0_0").mkdir(parents=True)
+        (base / "Default" / "Extensions" / other / "2.0.0_0" / "manifest.json").write_text("{}")
+        self.assertEqual(self.stage()["stage"], "connection_outdated")
+
+
+class ConversationTest(Fixture):
+    """The volunteer's path through the tools, starting with just the album link."""
+
+    def test_album_link_first_then_store_link_then_consent(self):
+        self.chrome(with_extension=())
+        client = self.server()
+        first = client.call("sync_album", {"album_link": ALBUM})
+        self.assertFalse(first["isError"])
+        self.assertEqual(first["structuredContent"]["stage"], "extension_missing")
+        self.assertIn(STORE_URL, text_of(first))
+        self.assertTrue((self.tmp / "inventory" / "pending-album.json").exists())
+
+        version = self.home / CHROME / "Default" / "Extensions" / EXT_ID / "1.2.0_0"
+        version.mkdir(parents=True)
+        (version / "manifest.json").write_text("{}")
+        setup = client.call("check_setup")
+        self.assertEqual(setup["structuredContent"]["browser"]["stage"], "connection_missing")
+        self.assertTrue(setup["structuredContent"]["saved_album_link"])
+
+        asked = client.call("connect_browser")
+        self.assertEqual(asked["structuredContent"]["status"], "needs_consent")
+        self.assertIn("With your OK", text_of(asked))
+        self.assertFalse((self.home / CHROME / "NativeMessagingHosts").exists())
+        done = client.call("connect_browser", {"confirm": True})
+        self.assertEqual(done["structuredContent"]["status"], "connected")
+        self.assertIn("Allow programs on this computer", text_of(done))
+        self.assertEqual(client.call("check_setup")["structuredContent"]["browser"]["stage"], "connection_off")
+
+    def test_publisher_pending_keeps_the_link_and_stops(self):
+        identity(self.identity, status="pending", chrome_web_store_id=None, chrome_web_store_url=None)
+        client = self.server()
+        result = client.call("sync_album", {"album_link": ALBUM})
+        self.assertTrue(result["isError"])
+        self.assertIn("isn't available from the Chrome Web Store yet", text_of(result))
+        self.assertNotIn("chromewebstore", text_of(result))
+        self.assertTrue((self.tmp / "inventory" / "pending-album.json").exists())
+        refused = client.call("connect_browser", {"confirm": True})
+        self.assertTrue(refused["isError"])
+        self.assertFalse((self.home / CHROME / "NativeMessagingHosts").exists())
+
+    def test_sheet_directions_are_editable(self):
+        client = self.server()
+        first = client.call("sheet_directions")
+        path = Path(first["structuredContent"]["directions_file"])
+        self.assertTrue(first["structuredContent"]["created"])
+        self.assertIn("Match on the dress tag in the", text_of(first))
+        path.write_text("# Our sheet\nUse tab 'Spring'.\n")
+        again = client.call("sheet_directions")
+        self.assertFalse(again["structuredContent"]["created"])
+        self.assertIn("Use tab 'Spring'.", text_of(again))
+
+
+class FakeExtension:
+    """Plays Chrome + the Browser Recipes extension: starts the native host and answers its messages."""
+
+    HEADER = struct.Struct("=I")
+
+    def __init__(self, launcher, env):
+        self.proc = subprocess.Popen([str(launcher), f"chrome-extension://{EXT_ID}/"], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        self.requests = []
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        while True:
+            header = self.proc.stdout.read(4)
+            if len(header) < 4:
+                return
+            body = json.loads(self.proc.stdout.read(self.HEADER.unpack(header)[0]))
+            self.requests.append(body)
+            self._send({"id": body["id"], "result": self._answer(body["command"], body["args"])})
+
+    def _send(self, value):
+        data = json.dumps(value).encode()
+        self.proc.stdin.write(self.HEADER.pack(len(data)) + data)
+        self.proc.stdin.flush()
+
+    @staticmethod
+    def _answer(command, args):
+        if command == "catalog":
+            return [{"id": "google-photos", "recipes": [{"id": "list-shared-album-photos"},
+                                                        {"id": "fetch-shared-album-photo"}]}]
+        if command == "tabs":
+            return [{"tabId": 7, "adapterIds": ["google-photos"]}]
+        if args.get("recipeId") == "list-shared-album-photos":
+            return {"outputs": {"photos": [{"attributes": {
+                "href": f"{ALBUM}/photo/SYNTH-C{n}", "aria-label": f"Photo - Jan 3, 2026, 9:0{n}:00 AM"}}
+                for n in (1, 2)]}}
+        return {"outputs": {"image": {"kind": "file", "mimeType": "image/jpeg",
+                                      "base64": base64.b64encode(TINY_JPEG).decode()}}}
+
+    def close(self):
+        self.proc.stdin.close()
+        self.proc.wait(timeout=10)
+        for stream in (self.proc.stdout, self.proc.stderr):
+            stream.close()
+
+
+class BundledConnectionTest(Fixture):
+    def test_bundled_host_and_client_carry_a_whole_session(self):
+        self.chrome()
+        client = self.server()
+        self.assertEqual(client.call("sync_album", {"album_link": ALBUM})["structuredContent"]["stage"],
+                         "connection_missing")
+        self.assertEqual(client.call("connect_browser", {"confirm": True})["structuredContent"]["status"], "connected")
+        launcher = onboarding.launcher_path()
+        # The volunteer switches the connection on: Chrome starts the program the manifest names.
+        extension = FakeExtension(launcher, {**os.environ, **self.env, "PATH": "/usr/bin:/bin"})
+        self.addCleanup(extension.close)
+        for _ in range(100):
+            if (self.runtime / "tab-recipes" / "bridge.sock").exists():
+                break
+            threading.Event().wait(0.05)
+        setup = client.call("check_setup")
+        self.assertEqual(setup["structuredContent"]["browser"]["stage"], "ready", text_of(setup))
+        self.assertIn("album link is saved", text_of(setup))
+        synced = client.call("sync_album")  # resumes with the link given before setup
+        self.assertFalse(synced["isError"], text_of(synced))
+        self.assertEqual(synced["structuredContent"]["listed_now"], 2)
+        shown = client.call("view_photo", {"position": 1})
+        self.assertFalse(shown["isError"], text_of(shown))
+        self.assertEqual(len(images_of(shown)), 1)
+        fetches = [r for r in extension.requests if r["args"].get("recipeId") == "fetch-shared-album-photo"]
+        self.assertEqual(len(fetches), 1)
+        self.assertEqual(fetches[0]["args"]["inputs"], {"photo-url": f"{ALBUM}/photo/SYNTH-C1"})
+        self.assertFalse((self.tmp / "inventory" / "pending-album.json").exists(), "saved link used up")
+
+
+class VendoredBridgeTest(unittest.TestCase):
+    def test_vendored_files_match_the_recorded_upstream_hashes(self):
+        import hashlib
+        vendor = ROOT / "desktop" / "server" / "vendor" / "browser_recipes"
+        record = json.loads((vendor / "VENDOR.json").read_text())
+        self.assertEqual(record["license"], "Apache-2.0")
+        self.assertFalse(record["modified"])
+        self.assertEqual(record["native_host_name"], HOST)
+        for name, digest in record["sha256"].items():
+            self.assertEqual(hashlib.sha256((vendor / name).read_bytes()).hexdigest(), digest, name)
+        self.assertEqual(sorted(record["sha256"]), sorted(p.name for p in vendor.iterdir()
+                                                          if p.is_file() and p.name != "VENDOR.json"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,6 +5,8 @@ The bundle is a zip with manifest.json at its root and the server under server/:
     server/fgm_server.py, server/fgm/*.py           the MCP server (this repo)
     server/incremental_state.py                     progress tracker (repo root)
     server/enrichment.py                            retailer lookup (repo root)
+    server/vendor/browser_recipes/                  Browser Recipes connection program + CLI (Apache-2.0, pinned)
+    store-identity.json                             the publisher's Chrome Web Store ID (status pending until set)
 Everything is standard-library Python 3.9+, so nothing is installed on the volunteer's computer.
 
     python3 desktop/build-mcpb [--out DIR]
@@ -29,9 +31,13 @@ FIXED_TIME = (2026, 1, 1, 0, 0, 0)  # reproducible zip entries
 def files():
     yield DESKTOP / "manifest.json", "manifest.json"
     yield DESKTOP / "README.md", "README.md"
+    yield DESKTOP / "store-identity.json", "store-identity.json"
     yield DESKTOP / "server" / "fgm_server.py", "server/fgm_server.py"
     for path in sorted((DESKTOP / "server" / "fgm").glob("*.py")):
         yield path, f"server/fgm/{path.name}"
+    for path in sorted((DESKTOP / "server" / "vendor" / "browser_recipes").iterdir()):
+        if path.is_file() and not path.name.endswith((".pyc",)):
+            yield path, f"server/vendor/browser_recipes/{path.name}"
     for name in REQUIRED_MODULES:
         yield ROOT / name, f"server/{name}"
 
@@ -82,7 +88,7 @@ def main(argv=None):
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as bundle:
         for source, name in files():
             info = zipfile.ZipInfo(name, FIXED_TIME)
-            info.external_attr = (0o755 if name.endswith("fgm_server.py") else 0o644) << 16
+            info.external_attr = (0o755 if name.endswith(("fgm_server.py", "/browser-recipes")) else 0o644) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             bundle.writestr(info, source.read_bytes())
     os.replace(tmp, target)
