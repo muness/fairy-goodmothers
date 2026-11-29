@@ -11,6 +11,8 @@ Both read the album through **Browser Recipes**, which runs in the volunteer's o
 
 ### What the volunteer needs (one time)
 
+**Installers and step-by-step setup: [install/README.md](install/README.md).** That folder holds the tested files: the `.mcpb`, the Browser Recipes extension build, and the Google Photos recipe file, with checksums. In short:
+
 1. **Browser Recipes** in the browser where they're signed in to Google Photos, with its terminal bridge set up. `browser-recipes tabs` should print JSON. [Bridge setup](https://github.com/open-horizon-labs/browser-recipes/blob/main/bridge/README.md)
 2. In Browser Recipes settings, **Allow programs on this computer to run recipes** is on, the **Google Photos** adapter is installed with both recipes, *list-shared-album-photos* and *fetch-shared-album-photo*, and access to `https://photos.google.com` is granted.
 3. **Claude Desktop on a Mac.** Double-click `fairy-goodmothers-<version>.mcpb` and click **Install**. Choose an inventory folder (default: `Documents/Fairy Goodmothers`). If macOS asks to install the command line developer tools, click **Install**: they provide the `python3` the extension runs on.
@@ -20,7 +22,8 @@ Then ask Claude to **check setup**. It names anything that's missing, such as an
 To make the `.mcpb` file:
 
 ```sh
-python3 desktop/build-mcpb        # → dist/fairy-goodmothers-<version>.mcpb
+python3 desktop/build-mcpb                  # → dist/fairy-goodmothers-<version>.mcpb
+python3 desktop/build-mcpb --out install    # refresh the committed installer (see install/README.md)
 ```
 
 It bundles the server with `incremental_state.py` and `enrichment.py`. It's all standard-library Python, so nothing else gets installed. If `npx` is available, the build also runs the official `mcpb validate` on the manifest.
