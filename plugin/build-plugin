@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Build the Claude plugin for Cowork: dist/fairy-goodmothers-plugin-<version>.zip
+
+The ZIP is a standard Claude plugin with .claude-plugin/plugin.json at its root:
+    .claude-plugin/plugin.json     manifest: the local MCP server, its inventory-folder option, Apache-2.0
+    skills/inventory/SKILL.md      /fairy-goodmothers:inventory, the volunteer's step-by-step workflow
+    agents/photo-reader.md         Haiku subagent that reads one photo's tags and returns a compact observation
+    README.md, LICENSE
+    server/..., store-identity.json   the same server files as the Desktop extension (.mcpb), from build-mcpb
+Everything is standard-library Python 3.9+, so nothing else is installed on the volunteer's computer.
+
+    python3 plugin/build-plugin [--out DIR] [--no-validate]
+
+If the `claude` CLI is available, also runs the official `claude plugin validate --strict` on the built plugin.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parent
+ROOT = PLUGIN.parent
+
+
+def _mcpb():
+    loader = SourceFileLoader("build_mcpb", str(ROOT / "desktop" / "build-mcpb"))
+    module = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+MCPB = _mcpb()
+FIXED_TIME = MCPB.FIXED_TIME
+EXECUTABLE = ("server/fgm_server.py", "server/vendor/browser_recipes/browser-recipes")
+
+
+def files():
+    yield PLUGIN / ".claude-plugin" / "plugin.json", ".claude-plugin/plugin.json"
+    yield PLUGIN / "README.md", "README.md"
+    yield ROOT / "LICENSE", "LICENSE"
+    for folder in ("skills", "agents"):
+        for path in sorted((PLUGIN / folder).rglob("*")):
+            if path.is_file():
+                yield path, path.relative_to(PLUGIN).as_posix()
+    for source, name in MCPB.files():
+        if name not in ("manifest.json", "README.md"):  # the Desktop manifest and its double-click guide
+            yield source, name
+
+
+def check(manifest):
+    desktop = json.loads((ROOT / "desktop" / "manifest.json").read_text(encoding="utf-8"))
+    MCPB.check_manifest(desktop)  # server version and tool list match the Desktop manifest
+    for key in ("name", "version", "license"):
+        if manifest.get(key) != desktop.get(key):
+            sys.exit(f"build-plugin: plugin.json {key} {manifest.get(key)!r} != desktop manifest {desktop.get(key)!r}")
+
+
+def validate_with_official_cli(target):
+    claude = shutil.which("claude")
+    if not claude:
+        print("build-plugin: claude CLI not found; skipped `claude plugin validate`", file=sys.stderr)
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        with zipfile.ZipFile(target) as archive:
+            archive.extractall(tmp)
+        done = subprocess.run([claude, "plugin", "validate", "--strict", tmp], capture_output=True, text=True,
+                              timeout=300)
+    if done.returncode != 0:
+        sys.exit("build-plugin: claude plugin validate failed:\n" + done.stdout + done.stderr)
+    print("build-plugin: claude plugin validate --strict: OK", file=sys.stderr)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="build-plugin", description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, default=ROOT / "dist")
+    parser.add_argument("--no-validate", action="store_true", help="Skip `claude plugin validate`")
+    options = parser.parse_args(argv)
+    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    for source, _name in files():
+        if not source.is_file():
+            sys.exit(f"build-plugin: missing {source.relative_to(ROOT)}")
+    check(manifest)
+    options.out.mkdir(parents=True, exist_ok=True)
+    target = options.out / f"{manifest['name']}-plugin-{manifest['version']}.zip"
+    tmp = target.with_name(target.name + ".tmp")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for source, name in files():
+            info = zipfile.ZipInfo(name, FIXED_TIME)
+            info.external_attr = (0o755 if name in EXECUTABLE else 0o644) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            bundle.writestr(info, source.read_bytes())
+    os.replace(tmp, target)
+    if not options.no_validate:
+        validate_with_official_cli(target)
+    print(json.dumps({"file": str(target), "bytes": target.stat().st_size, "version": manifest["version"]}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

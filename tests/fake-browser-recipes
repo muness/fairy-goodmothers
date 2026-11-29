@@ -8,7 +8,8 @@ Commands: tabs, catalog, run (recipes list-shared-album-photos and
 fetch-shared-album-photo). Every call is appended to FAKE_BRIDGE_LOG.
 FAKE_BRIDGE_FAIL_ONCE="ID1,ID2" makes the first fetch of those photo IDs fail
 (the failure is remembered in FAKE_BRIDGE_LOG's directory); FAKE_BRIDGE_FETCH_FAIL
-makes every fetch of those IDs fail.
+makes every fetch of those IDs fail. FAKE_BRIDGE_IMAGE=path.jpg serves that JPEG instead of the tiny
+placeholder (for opt-in smoke tests with a synthetic tag picture).
 """
 import base64
 import json
@@ -41,9 +42,11 @@ def fetch(args):
             return {"error": {"code": "TARGET_UNAVAILABLE", "message": "No visible tile with that href."}}
     if photo_id in os.environ.get("FAKE_BRIDGE_FETCH_FAIL", "").split(","):
         return {"error": {"code": "IMAGE_UNAVAILABLE", "message": "The tile has no rendered image."}}
+    picture = os.environ.get("FAKE_BRIDGE_IMAGE")
+    data = open(picture, "rb").read() if picture else TINY_JPEG
     return {"result": {"runId": "run-fetch", "adapterId": "google-photos", "outputs": {"image": {
         "kind": "file", "name": "image.jpg", "mimeType": "image/jpeg", "width": 16, "height": 12,
-        "base64": base64.b64encode(TINY_JPEG).decode("ascii")}}}}
+        "base64": base64.b64encode(data).decode("ascii")}}}}
 
 
 if command == "tabs":

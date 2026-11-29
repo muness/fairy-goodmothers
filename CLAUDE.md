@@ -1,6 +1,6 @@
 # Instructions for Claude in this folder
 
-This folder holds the Fairy Goodmothers dress-inventory tools: the Claude Desktop extension in `desktop/` (an MCP server), the `album-links` command, and their helper modules. All of them read shared Google Photos albums through the Browser Recipes bridge in the volunteer's signed-in browser. See README.md.
+This folder holds the Fairy Goodmothers dress-inventory tools: the Claude Desktop extension in `desktop/` (an MCP server), the Cowork plugin in `plugin/` (the same server plus skills and a Haiku photo-reader agent), the `album-links` command, and their helper modules. All of them read shared Google Photos albums through the Browser Recipes bridge in the volunteer's signed-in browser. See README.md.
 
 - Use the album link, tab ID, or album ID the volunteer gives you. Don't guess any of them. To see candidate tabs, run `browser-recipes tabs`.
 - Photo links work like the album share link. Don't print or quote them, album IDs, or CSV contents unless the volunteer asks. Report counts and file paths.
@@ -10,4 +10,4 @@ This folder holds the Fairy Goodmothers dress-inventory tools: the Claude Deskto
 - With `./album-links`, report its summary JSON (row count, rows added, file path) and keep rows in file order. That command doesn't pair photos or assign dress IDs, so don't do it on top of its output.
 - Don't bulk-download albums. `neo_album.py` ("Download all" through BrowserOS neo) isn't part of the normal workflow. Run it only when the volunteer explicitly asks for a bulk copy and uses BrowserOS neo. Don't move, extract, or delete its ZIP, and don't touch BrowserOS tabs that aren't yours.
 - Don't add CSVs, workbooks (`.xlsx`), links, album IDs, photos, screenshots, databases, or volunteer names to git. `private/`, `dist/`, `*.csv` and `*.xlsx` are ignored for that reason.
-- Test with `python3 -m unittest discover -s tests`. The tests use synthetic data only. Build the extension with `python3 desktop/build-mcpb`.
+- Test with `python3 -m unittest discover -s tests`. The tests use synthetic data only. Build the extension with `python3 desktop/build-mcpb` and the Cowork plugin with `python3 plugin/build-plugin`.

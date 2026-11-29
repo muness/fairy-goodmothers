@@ -19,6 +19,8 @@ Or choose **Catalog a donation album** from the **+** menu. Keep the album open 
 
 In the workbook, **Check** marks a row to look at. The reasons are in the Metadata tab's `What to check` column. `No flags` means nothing was marked doubtful, not that the row was verified. A photo link that reads `(not confirmed)` may show a different dress. Every value is stored as text, so tag numbers and barcodes keep their leading zeros.
 
+The model chosen for the chat reads every photo. Desktop chats don't switch to a smaller model on their own (the Cowork plugin's photo-reader agent does that). A smaller model uses less of your plan's usage. If tags come back uncertain or unreadable, switch to a larger model for that album.
+
 If you stop partway, say "continue the donation album" later. Claude only looks at the photos still to do.
 
 ## What stays private

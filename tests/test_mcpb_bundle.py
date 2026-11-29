@@ -60,6 +60,7 @@ class BundleTest(unittest.TestCase):
         self.assertEqual(self.manifest["server"]["type"], "python")
         self.assertEqual(self.manifest["server"]["entry_point"], "server/fgm_server.py")
         self.assertEqual(self.manifest["user_config"]["inventory_folder"]["default"], "${DOCUMENTS}/Fairy Goodmothers")
+        self.assertEqual(self.manifest["license"], "Apache-2.0")  # same as the repository's LICENSE
 
     def test_installed_server_lists_the_manifest_tools_and_is_ready(self):
         data = self.tmp / "inventory-a"

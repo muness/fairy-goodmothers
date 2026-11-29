@@ -3,6 +3,7 @@
 Fairy Goodmothers keeps photos of donated dresses in shared Google Photos albums. This folder turns one of those albums into an inventory workbook (Excel `.xlsx`) and CSV:
 
 - **Claude Desktop extension** (`desktop/`). A volunteer gives Claude the album link. Claude looks at the photos one at a time, records what the dress tags say, and returns a private inventory workbook: a short Inventory tab, plus a Metadata tab with photo links and public retailer details. The same rows are also saved as a CSV. It saves progress after every photo, so work can stop and continue in a later chat.
+- **Claude Cowork plugin** (`plugin/`). The same tools for Cowork, plus an `/fairy-goodmothers:inventory` skill, an `update-sheet` skill, and a `photo-reader` agent that reads each photo's tags on Haiku. See [Claude Cowork plugin](#claude-cowork-plugin).
 - **`album-links`**. A command-line tool that saves the album's photo links to a CSV. See [album-links](#album-links).
 - **`inventory-workbook`**. A command-line tool that turns an inventory CSV into the same workbook. See [inventory-workbook](#inventory-workbook).
 
@@ -107,6 +108,21 @@ Add this to Claude Desktop's `claude_desktop_config.json` (Settings → Develope
 
 Set `"env": {"FGM_DATA_DIR": "/some/folder"}` to use another folder. To use a separately installed `browser-recipes` command instead of the bundled one, set `BROWSER_RECIPES_BIN` to its path.
 
+## Claude Cowork plugin
+
+`install/fairy-goodmothers-plugin-<version>.zip` is a standard Claude plugin for Cowork. Upload it in **Customize → Plugins → Add → Upload plugin**. It runs the same server files as the `.mcpb` with `python3 ${CLAUDE_PLUGIN_ROOT}/server/fgm_server.py`, and keeps progress in the same default folder (`Documents/Fairy Goodmothers`). Cowork doesn't prompt for plugin options, so the folder's default is what it uses. Install the plugin **or** the extension, not both: Cowork also loads Desktop extensions. [install/README.md](install/README.md) explains what Anthropic documents about Cowork, and what's verified only in the Claude Code CLI.
+
+- `skills/inventory`: the volunteer's step-by-step workflow, ending with the workbook path, then the CSV path.
+- `agents/photo-reader.md` (`model: haiku`, allowed only `view_photo`): views one pending photo and returns a compact JSON observation. The main conversation saves it with `save_observation` before sending the next photo, so each photo is fetched once and the main conversation never sees the image. If the reader isn't available, the skill views photos directly.
+- `skills/update-sheet`: optional. It follows the volunteer's own `Google Sheets directions.md`.
+
+```sh
+python3 plugin/build-plugin                 # → dist/fairy-goodmothers-plugin-<version>.zip (runs claude plugin validate --strict)
+python3 plugin/build-plugin --out install   # refresh the committed plugin
+```
+
+To try it with the Claude Code CLI: `claude --plugin-dir install/fairy-goodmothers-plugin-<version>.zip`.
+
 ## album-links
 
 `album-links` saves the photos currently loaded in an album to `private/album-<album-id>.csv`. Each row has the photo's position, its link, and Google Photos' label. Rows stay in page order. It doesn't download images, pair photos, or assign dress IDs. It needs the same Browser Recipes setup as above.
@@ -155,6 +171,8 @@ Everything is synthetic. Nothing contacts a browser, Google Photos, or a retaile
   - the enrichment contract
   - private file modes
 - `test_mcpb_bundle.py` builds the `.mcpb`, unpacks it, and runs the server from the bundle with the manifest's own command.
+- `test_plugin_bundle.py` does the same for the Cowork plugin: it runs the command from `plugin.json` with `${CLAUDE_PLUGIN_ROOT}` and `${user_config.*}` filled in. It also checks the skills' and agent's frontmatter.
+- `test_install_dir.py` checks that `install/` matches fresh builds of both packages, the checksums, and that the plugin ZIP has the layout Cowork accepts.
 - `test_workbook.py` checks the workbook: its seven Inventory columns, Check reasons, `(not confirmed)` photo labels, Metadata values against the CSV cell for cell (all text), frozen headers, filters, links, and the `inventory-workbook` command. It reads the file with its own small reader (`tests/xlsx_support.py`), and also with openpyxl when that's installed.
 - `test_desktop_units.py` covers link parsing, EXIF, image prep, label times, and how readings from several photos merge.
 - `test_album_links.py`, `test_incremental_state.py`, `test_enrichment.py`, and `test_neo_album.py` test the other modules.

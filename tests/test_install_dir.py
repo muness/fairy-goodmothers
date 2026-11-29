@@ -1,8 +1,10 @@
 """Checks on install/: the downloadable installers committed to this private repository.
 
-- The committed .mcpb is byte-identical to a fresh build of the current sources (so it is never stale).
-- SHA256SUMS matches the installer.
-- The volunteer path has only the Claude extension: no browser extension ZIP or recipe JSON (Chrome Web Store only).
+- The committed .mcpb (Claude Desktop) and plugin .zip (Cowork) are byte-identical to fresh builds of the current
+  sources (so they are never stale).
+- SHA256SUMS matches the installers.
+- The volunteer path has only Claude-side installers: no browser extension ZIP or recipe JSON (Chrome Web Store only).
+- The plugin ZIP is one Cowork accepts: .claude-plugin/plugin.json at its root, no top-level bin/, Apache-2.0.
 - Nothing in the folder (including inside the .mcpb) holds album/photo IDs, share keys, local paths or emails.
 """
 import hashlib
@@ -28,8 +30,11 @@ def installers():
 
 
 class InstallDirTest(unittest.TestCase):
-    def test_only_the_claude_extension_is_offered(self):
-        self.assertEqual([p.suffix for p in installers()], [".mcpb"], [p.name for p in installers()])
+    def test_only_claude_installers_are_offered(self):
+        names = [p.name for p in installers()]
+        self.assertEqual(len(names), 2, names)
+        self.assertRegex(names[0], r"^fairy-goodmothers-\d+\.\d+\.\d+\.mcpb$")
+        self.assertRegex(names[1], r"^fairy-goodmothers-plugin-\d+\.\d+\.\d+\.zip$")
         self.assertEqual(sorted(p.name for p in INSTALL.iterdir()),
                          sorted(["README.md", "SHA256SUMS"] + [p.name for p in installers()]))
         guide = (INSTALL / "README.md").read_text()
@@ -46,20 +51,43 @@ class InstallDirTest(unittest.TestCase):
         for name, digest in listed.items():
             self.assertEqual(hashlib.sha256((INSTALL / name).read_bytes()).hexdigest(), digest, name)
 
-    def test_mcpb_matches_a_fresh_build(self):
-        committed = next(p for p in installers() if p.suffix == ".mcpb")
+    def assert_matches_fresh_build(self, builder, suffix):
+        committed = next(p for p in installers() if p.suffix == suffix)
         with tempfile.TemporaryDirectory() as tmp:
-            done = subprocess.run([sys.executable, str(ROOT / "desktop" / "build-mcpb"), "--no-validate",
-                                   "--out", tmp], capture_output=True, text=True)
+            done = subprocess.run([sys.executable, str(ROOT / builder), "--no-validate", "--out", tmp],
+                                  capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
             fresh = Path(json.loads(done.stdout)["file"])
             self.assertEqual(fresh.name, committed.name, "version changed: rebuild into install/")
             self.assertEqual(fresh.read_bytes(), committed.read_bytes(),
-                             "install/ .mcpb is stale: run python3 desktop/build-mcpb --out install")
+                             f"install/{committed.name} is stale: run python3 {builder} --out install")
+
+    def test_mcpb_matches_a_fresh_build(self):
+        self.assert_matches_fresh_build("desktop/build-mcpb", ".mcpb")
+
+    def test_plugin_zip_matches_a_fresh_build(self):
+        self.assert_matches_fresh_build("plugin/build-plugin", ".zip")
+
+    def test_plugin_zip_is_one_cowork_accepts(self):
+        bundle = zipfile.ZipFile(next(p for p in installers() if p.suffix == ".zip"))
+        names = bundle.namelist()
+        self.assertEqual([n for n in names if n.endswith("plugin.json")], [".claude-plugin/plugin.json"])
+        self.assertFalse([n for n in names if n.split("/")[0] == "bin"], "Cowork refuses a top-level bin/")
+        self.assertNotIn("manifest.json", names, "no Desktop or browser extension manifest inside the plugin")
+        manifest = json.loads(bundle.read(".claude-plugin/plugin.json"))
+        self.assertEqual(manifest["license"], "Apache-2.0")
+        self.assertIn("Apache License", bundle.read("LICENSE").decode())
+        option = manifest["userConfig"]["inventory_folder"]
+        self.assertTrue(option.get("default"), "Cowork doesn't prompt for options, so each needs a default")
+        self.assertEqual(json.loads(bundle.read("store-identity.json")),
+                         json.loads((ROOT / "desktop" / "store-identity.json").read_text()))
+        for name in ("skills/inventory/SKILL.md", "agents/photo-reader.md", "server/fgm_server.py"):
+            self.assertIn(name, names)
 
     def test_bundle_carries_the_connection_program_and_store_identity(self):
         bundle = zipfile.ZipFile(next(p for p in installers() if p.suffix == ".mcpb"))
         names = set(bundle.namelist())
+        self.assertEqual(json.loads(bundle.read("manifest.json"))["license"], "Apache-2.0")
         for name in ("store-identity.json", "server/vendor/browser_recipes/browser_recipes.py",
                      "server/vendor/browser_recipes/bridge_transport.py", "server/vendor/browser_recipes/LICENSE",
                      "server/fgm/onboarding.py"):

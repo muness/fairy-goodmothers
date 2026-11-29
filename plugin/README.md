@@ -1,0 +1,25 @@
+# Fairy Goodmothers Donation Intake (Claude plugin)
+
+This plugin turns a shared Google Photos album of donated dresses into a private inventory workbook (Excel) and CSV. It can then put the rows into the charity's Google Sheet. It is for **Claude Cowork** (and Claude Code). Regular Claude Desktop chats don't run a plugin's tools. Use the `.mcpb` Desktop extension there instead, and don't install both on one computer.
+
+## What's inside
+
+| Part | What it does |
+| --- | --- |
+| **inventory** skill | Paste an album link (or say "continue the donation album"). Claude goes through the photos still to do one at a time, records what the dress tags say, and builds the workbook. |
+| **update-sheet** skill | Puts the latest inventory rows into the charity's Google Sheet, following your own directions. Shows every addition and conflict before writing. |
+| **photo-reader** agent | Views one photo and reads its tags, so the main conversation doesn't see each picture too. It's set to run on Haiku, a smaller model. Claude Code honors that setting. Cowork's docs don't say whether it does. |
+| Local server | The same Fairy Goodmothers tools as the Desktop extension, with the Browser Recipes connection program included. Standard-library Python 3.9+, so nothing else is installed. |
+
+## What you need
+
+- A computer with Google Chrome, signed in to the Google account the donation albums are shared with.
+- **Browser Recipes** from the Chrome Web Store. Claude walks you through adding and connecting it the first time. Its store listing is still waiting for Google's review: until it's published, setup stops at "publisher pending".
+- For the Sheet: Claude's **Google Drive** connector, connected in Claude's settings.
+- Choose your inventory folder (default `Documents/Fairy Goodmothers`) as the folder Cowork works in, so Claude can read the inventory file when updating the Sheet.
+
+## Your files
+
+Progress, the photos Claude looked at, the workbooks and CSVs, and your `Google Sheets directions.md` all stay in the inventory folder, readable only by your account. Updating or removing the plugin keeps them. The Desktop extension uses the same folder, so switching between them keeps your progress.
+
+Photo links work like the album's share link, so Claude doesn't repeat them in chat unless you ask.

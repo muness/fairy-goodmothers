@@ -1,0 +1,39 @@
+{
+  "name": "fairy-goodmothers",
+  "displayName": "Fairy Goodmothers Donation Intake",
+  "version": "0.3.2",
+  "description": "Turn a shared Google Photos donation album into a private inventory workbook (Excel) and CSV, one photo at a time, through Browser Recipes in your own signed-in Chrome.",
+  "author": {
+    "name": "Fairy Goodmothers volunteers"
+  },
+  "homepage": "https://github.com/muness/fairy-goodmothers",
+  "repository": "https://github.com/muness/fairy-goodmothers",
+  "license": "Apache-2.0",
+  "keywords": [
+    "inventory",
+    "google photos",
+    "donations",
+    "excel",
+    "csv"
+  ],
+  "userConfig": {
+    "inventory_folder": {
+      "type": "directory",
+      "title": "Inventory folder",
+      "description": "Where progress, downloaded photos and the inventory workbook are kept. Private to you. Use the same folder as the Claude Desktop extension to keep one set of progress.",
+      "default": "~/Documents/Fairy Goodmothers"
+    }
+  },
+  "mcpServers": {
+    "fairy-goodmothers": {
+      "command": "python3",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server/fgm_server.py"
+      ],
+      "env": {
+        "FGM_DATA_DIR": "${user_config.inventory_folder}",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      }
+    }
+  }
+}

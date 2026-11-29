@@ -33,6 +33,8 @@ association "confirmed" only when this photo itself shows that item's inventory 
    - decision "needs_review": a person has to decide (two dresses in one shot, unreadable tag, photo won't load).
    Never guess or invent a value; leave it blank, list doubtful readings in uncertain_fields and illegible ones in \
 unreadable_fields.
+   Where the Fairy Goodmothers plugin's photo-reader agent is available (Cowork), follow its inventory skill \
+instead: the reader views each photo and you save the observation it returns.
 3. If a photo fails to load, it stays pending; move on and retry it later.
 4. review_batch, then build_inventory_csv (call again while it says "working"). Give the volunteer the workbook \
 path first: its Inventory tab has one short row per dress, and its Metadata tab keeps every column. Report the \

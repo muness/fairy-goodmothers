@@ -4,14 +4,16 @@ A volunteer can use a custom plugin on Claude Pro. A practical first command is 
 
 ## Two ways to deliver the tools
 
-| Where the volunteer works | What to package |
+| Where the volunteer works | What she installs |
 | --- | --- |
-| Claude Desktop Chat | Install the local tool server as a desktop extension (`.mcpb`). Add an inventory skill for the volunteer-facing instructions. A plugin’s embedded local server runs in Cowork and Claude Code. |
-| Claude Cowork | Package the inventory skill and local server together. Anthropic’s plugin manifest supports a relative `.mcpb` in `mcpServers`. Verify installation and browser bridge access on the inventory coordinator’s computer before making this the default. |
+| Claude Desktop chats | `install/fairy-goodmothers-<version>.mcpb`. The workflow lives in the server's instructions and prompts. Chats ignore plugin servers and agents. |
+| Claude Cowork | `install/fairy-goodmothers-plugin-<version>.zip`. The same server files, run directly with `python3`, plus the inventory and update-sheet skills and the Haiku `photo-reader` agent. |
 
-A Cowork plugin could contain `.claude-plugin/plugin.json`, `skills/inventory/SKILL.md`, and the inventory server bundle. Store the photo checkpoint in a durable user folder outside the installed plugin so an update keeps the inventory coordinator’s progress. The same checkpoint should serve either entry point on one computer. Browser Recipes and its native host need their own one-time setup in the signed-in browser profile.
+She installs one, not both: Cowork also loads Desktop extensions. Both keep the photo checkpoint in the same folder outside the installed package, so an update or a switch keeps her progress. Browser Recipes and its native host need their own one-time setup in the signed-in browser profile either way.
 
-[Claude plugins and plan support](https://support.claude.com/en/articles/13837440-use-plugins-in-claude) · [Desktop extensions](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) · [Plugin manifest and bundled servers](https://code.claude.com/docs/en/plugins/manifest-reference)
+Anthropic's plugin reference allows a relative `.mcpb` in `mcpServers`, and Cowork lists `.mcpb` bundles among the local servers it loads. The plugin still doesn't nest the `.mcpb`. The bundle's inventory folder is a required `user_config` setting, Cowork doesn't prompt for settings, and a bundled server whose required setting has no saved value doesn't start. The plugin instead declares its own `userConfig.inventory_folder` with a default.
+
+[Platform support](https://claude.com/docs/plugins/platform-support.md) · [Plugins reference](https://code.claude.com/docs/en/plugins-reference) · [Cowork network access](https://claude.com/docs/cowork/guide/network-access.md)
 
 ## Adding the inventory coordinator’s Google Sheets directions
 
