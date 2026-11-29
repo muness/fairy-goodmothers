@@ -1,8 +1,8 @@
 # Install the Fairy Goodmothers donation intake
 
-> **The Chrome install link is pending.** The general Browser Recipes release includes its store icon, screenshot, and privacy policy. Google must complete publisher registration and approve the unlisted extension before a new volunteer can finish setup.
+> **The Chrome install link is pending.** Browser Recipes is uploaded to the Chrome Web Store as a draft, and the store has issued its item ID (`lgddpblpdcbipdfbpnchigiiphakkohd`, recorded in `desktop/store-identity.json`). The listing isn't published yet: it still has to be submitted, reviewed, and approved as an unlisted extension. Until then its store link doesn't work, and a new volunteer can't finish setup. Claude stops at "publisher pending" and doesn't show the link.
 >
-> When the listing is live, the publisher records its ID in `desktop/store-identity.json`, rebuilds this folder, and removes this notice.
+> When the listing is published, the publisher changes `status` to `published` in `desktop/store-identity.json`, rebuilds this folder, and removes this notice.
 
 A volunteer needs two normal installs, one in Claude and one in Chrome. Claude walks her through the second one from the same chat. There's no Terminal, no files to edit, and nothing to load by hand.
 
@@ -26,7 +26,7 @@ You need a Mac with Google Chrome and Claude Desktop, signed in to the Google ac
 
    | Where she is | What Claude says |
    | --- | --- |
-   | Browser Recipes not in the Chrome Web Store yet | The publisher is still getting it approved. Nothing is wrong on her computer, and the album link is saved. Setup stops here until the listing exists. |
+   | Browser Recipes not published in the Chrome Web Store yet | The publisher is still getting it approved. Nothing is wrong on her computer, and the album link is saved. Setup stops here until the listing exists. |
    | Chrome not installed | Install Chrome, sign in, then add Browser Recipes |
    | Browser Recipes not added yet | A Chrome Web Store link. She opens it in Chrome and clicks **Add to Chrome**, using the profile signed in to the album's Google account. |
    | Added, not connected to Claude | Claude explains exactly what connecting changes and asks for her OK. Then it adds one file Chrome reads, which lets only the store-installed Browser Recipes start the connection program. |
@@ -54,9 +54,9 @@ The Chrome Web Store identity comes from `desktop/store-identity.json`, which th
 
 | Field | Value |
 | --- | --- |
-| `status` | `pending`, then `in_review`, then `published`. The extension links to the store and sets up the connection only when this is `published`. |
-| `chrome_web_store_id` | The 32-letter ID the Chrome Web Store issued for the listing. Never a temporary or unpacked ID. |
-| `chrome_web_store_url` | `https://chromewebstore.google.com/detail/<ID>`. Unlisted items use the same detail URL. |
+| `status` | `pending`, then `in_review`, then `published`. The extension links to the store and sets up the connection only when this is `published`. Now: `pending` (draft uploaded, not yet submitted for review). |
+| `chrome_web_store_id` | The 32-letter item ID the Chrome Web Store issued when the draft was created. It stays the same through review and publication. Never a temporary or unpacked ID. Now: `lgddpblpdcbipdfbpnchigiiphakkohd`. |
+| `chrome_web_store_url` | `https://chromewebstore.google.com/detail/<ID>`. Unlisted items use the same detail URL. It opens only after publication. |
 | `native_host_name` | `org.openhorizonlabs.tab_recipes`. It must match the extension's `connectNative` name. |
 
 The connection allows exactly `chrome-extension://<ID>/`, never a wildcard. Before setting it up, Claude checks that Chrome itself installed that ID from the store into a profile, by looking for `Extensions/<ID>/<version>/` in that profile.

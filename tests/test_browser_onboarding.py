@@ -98,12 +98,20 @@ class IdentityTest(Fixture):
             self.assertIsNone(ident["extension_id"], changes)
             self.assertIsNone(ident["store_url"], changes)
 
-    def test_shipped_identity_is_pending_until_the_publisher_fills_it_in(self):
-        shipped = json.loads((ROOT / "desktop" / "store-identity.json").read_text())
-        if shipped["status"] != "published":
-            self.assertIsNone(shipped["chrome_web_store_id"])
-            self.assertIsNone(shipped["chrome_web_store_url"])
+    def test_shipped_identity_is_gated_until_the_listing_is_published(self):
+        path = ROOT / "desktop" / "store-identity.json"
+        shipped = json.loads(path.read_text())
         self.assertEqual(shipped["native_host_name"], HOST)
+        ext_id = shipped["chrome_web_store_id"]
+        if ext_id is not None:  # a store-issued draft ID may be recorded before publication
+            self.assertRegex(ext_id, onboarding.EXTENSION_ID)
+            self.assertEqual(onboarding.STORE_URL.match(shipped["chrome_web_store_url"]).group(1), ext_id)
+        with mock.patch.dict(os.environ, {"FGM_STORE_IDENTITY": str(path)}):
+            ident = onboarding.identity()
+        if shipped["status"] != "published":
+            self.assertFalse(ident["published"])
+            self.assertIsNone(ident["extension_id"], "an unpublished ID must not reach onboarding")
+            self.assertIsNone(ident["store_url"], "an unpublished store link must not reach the volunteer")
 
 
 class StagesTest(Fixture):
@@ -111,13 +119,18 @@ class StagesTest(Fixture):
         return onboarding.assess(None)
 
     def test_publisher_pending_is_a_clear_hard_stop(self):
-        identity(self.identity, status="pending", chrome_web_store_id=None, chrome_web_store_url=None)
-        self.chrome()
-        result = self.stage()
-        self.assertEqual((result["stage"], result["blocker"], result["store_url"]), ("publisher_pending", True, None))
-        with self.assertRaises(onboarding.SetupError) as caught:
-            onboarding.plan()
-        self.assertIn("isn't available from the Chrome Web Store yet", str(caught.exception))
+        # Before the store issues an ID, and after it issues one for a draft that isn't published yet.
+        for changes in ({"chrome_web_store_id": None, "chrome_web_store_url": None}, {}):
+            identity(self.identity, status="pending", **changes)
+            self.chrome()
+            result = self.stage()
+            self.assertEqual((result["stage"], result["blocker"], result["store_url"]),
+                             ("publisher_pending", True, None), changes)
+            with self.assertRaises(onboarding.SetupError) as caught:
+                onboarding.plan()
+            self.assertIn("isn't available from the Chrome Web Store yet", str(caught.exception))
+            self.assertNotIn(EXT_ID, json.dumps(result))
+            shutil.rmtree(self.home / CHROME)
 
     def test_fresh_mac_without_chrome(self):
         self.assertEqual(self.stage()["stage"], "chrome_missing")

@@ -6,7 +6,7 @@ The bundle is a zip with manifest.json at its root and the server under server/:
     server/incremental_state.py                     progress tracker (repo root)
     server/enrichment.py                            retailer lookup (repo root)
     server/vendor/browser_recipes/                  Browser Recipes connection program + CLI (Apache-2.0, pinned)
-    store-identity.json                             the publisher's Chrome Web Store ID (status pending until set)
+    store-identity.json                             the publisher's Chrome Web Store ID (setup gated until status is published)
 Everything is standard-library Python 3.9+, so nothing is installed on the volunteer's computer.
 
     python3 desktop/build-mcpb [--out DIR]

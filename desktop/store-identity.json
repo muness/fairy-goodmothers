@@ -1,8 +1,8 @@
 {
   "status": "pending",
-  "chrome_web_store_id": null,
-  "chrome_web_store_url": null,
+  "chrome_web_store_id": "lgddpblpdcbipdfbpnchigiiphakkohd",
+  "chrome_web_store_url": "https://chromewebstore.google.com/detail/lgddpblpdcbipdfbpnchigiiphakkohd",
   "native_host_name": "org.openhorizonlabs.tab_recipes",
   "minimum_extension_version": null,
-  "notes": "Set by the Browser Recipes publisher. status: pending -> in_review -> published. The Claude extension links to the store and installs the browser connection only when status is published and chrome_web_store_id is the 32-letter ID the Chrome Web Store issued. Never put an unpacked or temporary extension ID here."
+  "notes": "Set by the Browser Recipes publisher. status: pending -> in_review -> published. chrome_web_store_id is the 32-letter item ID the Chrome Web Store issued when the draft was created; the link works only once the listing is published. The Claude extension links to the store and installs the browser connection only when status is published. Never put an unpacked or temporary extension ID here."
 }

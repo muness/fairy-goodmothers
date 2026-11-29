@@ -65,8 +65,9 @@ class InstallDirTest(unittest.TestCase):
                      "server/fgm/onboarding.py"):
             self.assertIn(name, names)
         ident = json.loads(bundle.read("store-identity.json"))
-        if ident["status"] != "published":
-            self.assertIsNone(ident["chrome_web_store_id"], "no temporary or unpacked ID ships in the bundle")
+        self.assertEqual(ident, json.loads((ROOT / "desktop" / "store-identity.json").read_text()))
+        if ident["chrome_web_store_id"] is not None:  # only a store-issued ID: 32 letters a-p, never a wildcard
+            self.assertRegex(ident["chrome_web_store_id"], r"^[a-p]{32}$")
 
     def test_no_private_data_anywhere(self):
         def scan(name, data):
