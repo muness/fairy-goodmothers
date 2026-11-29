@@ -1,0 +1,98 @@
+{
+  "tabs": [
+    {
+      "tabId": 101,
+      "adapterIds": [
+        "google-photos"
+      ]
+    },
+    {
+      "tabId": 102,
+      "adapterIds": [
+        "google-photos"
+      ]
+    },
+    {
+      "tabId": 103,
+      "adapterIds": [
+        "google-photos"
+      ]
+    },
+    {
+      "tabId": 200,
+      "adapterIds": [
+        "hacker-news"
+      ]
+    }
+  ],
+  "runs": {
+    "101": {
+      "result": {
+        "runId": "run-synthetic-101",
+        "adapterId": "google-photos",
+        "outputs": {
+          "photos": [
+            {
+              "text": "",
+              "attributes": {
+                "href": "https://photos.google.com/share/SYNTHETIC-ALBUM-A/photo/SYNTHETIC-PHOTO-A7?key=synthetic-key-a",
+                "aria-label": "Photo - Portrait - Jan 2, 2026, 10:07:00 AM"
+              }
+            },
+            {
+              "text": "",
+              "attributes": {
+                "href": "https://photos.google.com/share/SYNTHETIC-ALBUM-A/photo/SYNTHETIC-PHOTO-A2?key=synthetic-key-a",
+                "aria-label": "Photo - Portrait - Jan 2, 2026, 10:02:00 AM"
+              }
+            },
+            {
+              "text": "",
+              "attributes": {
+                "href": "https://photos.google.com/share/SYNTHETIC-ALBUM-A/photo/SYNTHETIC-PHOTO-A7?key=synthetic-key-a",
+                "aria-label": "Photo - Portrait - Jan 2, 2026, 10:07:00 AM"
+              }
+            },
+            {
+              "text": "",
+              "attributes": {
+                "href": "https://photos.google.com/share/SYNTHETIC-ALBUM-A/photo/SYNTHETIC-PHOTO-A5?key=synthetic-key-a",
+                "aria-label": "Photo - Portrait - Jan 2, 2026, 10:05:00 AM"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "102": {
+      "result": {
+        "runId": "run-synthetic-102",
+        "adapterId": "google-photos",
+        "outputs": {
+          "photos": [
+            {
+              "text": "",
+              "attributes": {
+                "href": "https://photos.google.com/share/SYNTHETIC-ALBUM-B/photo/SYNTHETIC-PHOTO-B1?key=synthetic-key-b",
+                "aria-label": "Photo - Portrait - Jan 2, 2026, 10:01:00 AM"
+              }
+            },
+            {
+              "text": "",
+              "attributes": {
+                "href": "https://photos.google.com/share/SYNTHETIC-ALBUM-B/photo/SYNTHETIC-PHOTO-B2?key=synthetic-key-b",
+                "aria-label": "Photo - Portrait - Jan 2, 2026, 10:02:00 AM"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "103": {
+      "error": {
+        "code": "LIST_INCOMPLETE",
+        "message": "Expected at least 1 row(s) for album-photo-links."
+      }
+    }
+  }
+}

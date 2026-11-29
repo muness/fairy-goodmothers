@@ -1,0 +1,5 @@
+# Album exports contain share-equivalent photo links. Never commit them.
+private/
+*.csv
+*.tmp
+__pycache__/

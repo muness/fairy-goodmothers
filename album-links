@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""List the photo links loaded in a shared Google Photos album, in page order.
+
+Calls the installed Browser Recipes bridge (`browser-recipes run`) with the
+community recipe `google-photos/list-shared-album-photos`, then writes the rows
+to a private local CSV. It does not pair photos, assign dress IDs, download
+images, or send anything anywhere else.
+"""
+import argparse
+import csv
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlparse
+
+ADAPTER_ID = "google-photos"
+RECIPE_ID = "list-shared-album-photos"
+COLUMNS = ("position", "photo_link", "label")
+DEFAULT_DIR = Path(__file__).resolve().parent / "private"
+ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{6,}$")
+BRIDGE_TIMEOUT = 120
+
+
+class AlbumError(Exception):
+    pass
+
+
+def album_id_from(value):
+    """Accept a bare album ID or a pasted share link; return only the ID."""
+    value = value.strip()
+    if "://" in value:
+        parts = urlparse(value).path.strip("/").split("/")
+        if len(parts) >= 2 and parts[0] == "share":
+            value = parts[1]
+        else:
+            raise AlbumError("That link is not a shared album link (expected /share/<album-id>).")
+    if not ID_PATTERN.match(value):
+        raise AlbumError("Album ID should contain only letters, digits, '-' or '_'.")
+    return value
+
+
+def album_of(link):
+    parts = urlparse(link).path.strip("/").split("/")
+    return parts[1] if len(parts) >= 4 and parts[0] == "share" and parts[2] == "photo" else None
+
+
+def call_bridge(bridge, command, args):
+    try:
+        done = subprocess.run([bridge, command, json.dumps(args)], capture_output=True,
+                              text=True, timeout=BRIDGE_TIMEOUT)
+    except FileNotFoundError:
+        raise AlbumError(f"Browser Recipes CLI not found: {bridge}. Set --bridge or BROWSER_RECIPES_BIN.")
+    except subprocess.TimeoutExpired:
+        raise AlbumError("The browser did not reply in time. Check that the album tab is still open.")
+    for stream in (done.stdout, done.stderr):
+        try:
+            parsed = json.loads(stream)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict) and "error" in parsed:
+            error = parsed["error"]
+            raise AlbumError(f"{error.get('code', 'ERROR')}: {error.get('message', '')}".strip())
+        if done.returncode == 0 and stream is done.stdout:
+            return parsed
+    raise AlbumError(f"Unexpected reply from {bridge} (exit {done.returncode}).")
+
+
+def read_tab(bridge, tab_id):
+    result = call_bridge(bridge, "run", {"tabId": tab_id, "adapterId": ADAPTER_ID,
+                                         "recipeId": RECIPE_ID, "inputs": {}})
+    rows = (result.get("outputs") or {}).get("photos") if isinstance(result, dict) else None
+    if not isinstance(rows, list):
+        raise AlbumError("The recipe reply had no outputs.photos list.")
+    photos, seen = [], set()
+    for row in rows:
+        attributes = (row.get("attributes") if isinstance(row, dict) else None) or {}
+        link = attributes.get("href")
+        if not link or link in seen:
+            continue
+        seen.add(link)
+        photos.append({"photo_link": link, "label": attributes.get("aria-label", "")})
+    return photos
+
+
+def matches(photos, album_id):
+    return bool(photos) and all(album_of(p["photo_link"]) == album_id for p in photos)
+
+
+def find_tab(bridge, album_id):
+    tabs = call_bridge(bridge, "tabs", {})
+    candidates = [t["tabId"] for t in tabs if ADAPTER_ID in t.get("adapterIds", [])]
+    if not candidates:
+        raise AlbumError("No Google Photos tab is open with Browser Recipes access. "
+                         "Open the shared album and grant photos.google.com in Browser Recipes settings.")
+    found = []
+    for tab_id in candidates:
+        try:
+            photos = read_tab(bridge, tab_id)
+        except AlbumError:
+            continue
+        if matches(photos, album_id):
+            found.append((tab_id, photos))
+    if not found:
+        raise AlbumError(f"None of the {len(candidates)} Google Photos tab(s) shows album {album_id} in grid view.")
+    if len(found) > 1:
+        raise AlbumError("More than one tab shows that album: " +
+                         ", ".join(str(t) for t, _ in found) + ". Pass --tab to pick one.")
+    return found[0]
+
+
+def load_existing(path):
+    with open(path, newline="", encoding="utf-8") as handle:
+        return [{"photo_link": r["photo_link"], "label": r.get("label", "")} for r in csv.DictReader(handle)]
+
+
+def merge(existing, new):
+    seen = {p["photo_link"] for p in existing}
+    added = [p for p in new if p["photo_link"] not in seen]
+    return existing + added, len(added)
+
+
+def write_private(path, photos):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(COLUMNS)
+        for position, photo in enumerate(photos, 1):
+            writer.writerow((position, photo["photo_link"], photo["label"]))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="album-links",
+        description="Save the photo links loaded in a shared Google Photos album to a private local CSV, in page order.")
+    parser.add_argument("--tab", type=int, metavar="ID", help="Browser tab ID from `browser-recipes tabs`")
+    parser.add_argument("--album", metavar="ID_OR_LINK",
+                        help="Album ID or pasted share link. Only the album ID is used, to find or verify the tab.")
+    parser.add_argument("--out", type=Path, metavar="CSV", help="Output file (default: private/album-<id>.csv)")
+    parser.add_argument("--append", action="store_true",
+                        help="Keep rows already in the output file and add newly loaded photos after them")
+    parser.add_argument("--print", dest="show", action="store_true",
+                        help="Also print the rows to stdout (off by default to keep links out of chat transcripts)")
+    parser.add_argument("--bridge", default=os.environ.get("BROWSER_RECIPES_BIN", "browser-recipes"),
+                        help="Browser Recipes CLI to call (default: browser-recipes)")
+    options = parser.parse_args(argv)
+    if options.tab is None and not options.album:
+        parser.error("Pass --tab, --album, or both.")
+
+    try:
+        album_id = album_id_from(options.album) if options.album else None
+        if options.tab is not None:
+            tab_id, photos = options.tab, read_tab(options.bridge, options.tab)
+            if album_id and not matches(photos, album_id):
+                raise AlbumError(f"Tab {tab_id} is not showing album {album_id}.")
+        else:
+            tab_id, photos = find_tab(options.bridge, album_id)
+        album_id = album_id or (album_of(photos[0]["photo_link"]) if photos else None)
+        out = options.out or DEFAULT_DIR / f"album-{album_id or f'tab-{tab_id}'}.csv"
+        added = len(photos)
+        if options.append and out.exists():
+            photos, added = merge(load_existing(out), photos)
+        write_private(out, photos)
+    except AlbumError as error:
+        print(f"album-links: {error}", file=sys.stderr)
+        return 1
+
+    summary = {"tab": tab_id, "album": album_id, "file": str(out), "rows": len(photos), "added": added}
+    if options.show:
+        summary["photos"] = [{"position": i, **p} for i, p in enumerate(photos, 1)]
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
