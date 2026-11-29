@@ -1,6 +1,6 @@
 # Install the Fairy Goodmothers donation intake
 
-> **Not ready for volunteers yet.** The Browser Recipes extension must come from the Chrome Web Store, and it isn't published there yet. The publisher still has to register a Chrome Web Store developer account (developer agreement, one-time fee, verified email, 2-Step Verification), supply an icon, a screenshot and a privacy policy, then submit it for review, which usually takes a few days. Until then there's nothing for a volunteer to install. Don't use a ZIP or Load unpacked as a substitute.
+> **The Chrome install link is pending.** The general Browser Recipes release includes its store icon, screenshot, and privacy policy. Google must complete publisher registration and approve the unlisted extension before a new volunteer can finish setup.
 >
 > When the listing is live, the publisher records its ID in `desktop/store-identity.json`, rebuilds this folder, and removes this notice.
 
