@@ -1,0 +1,139 @@
+{
+  "adapters": [
+    {
+      "id": "adrianna-papell",
+      "title": "Adrianna Papell",
+      "origin": "https://www.adriannapapell.com",
+      "paths": [
+        "/products/"
+      ],
+      "targets": {
+        "product-title": ".productView-details .productView-title > span",
+        "vendor-link": ".productView-details .productView-info-value > a[href^=\"/collections/\"]",
+        "detail-cells": "#tab-description .td_desc",
+        "selected-color": ".productView-variants .cstm__color [data-header-option]",
+        "selected-fit": ".productView-variants input[name=\"FIT\"]:checked + label",
+        "selected-size": ".productView-variants input[name=\"SIZE\"]:checked + label"
+      },
+      "recipes": [
+        {
+          "id": "read-product-metadata",
+          "title": "Read the product name, store vendor label, style number and selected color, fit and size on an open Adrianna Papell product page",
+          "kind": "get",
+          "effect": "read",
+          "steps": [
+            {
+              "op": "read",
+              "target": "product-title",
+              "as": "title"
+            },
+            {
+              "op": "readList",
+              "target": "vendor-link",
+              "attributes": [
+                "href"
+              ],
+              "as": "vendor"
+            },
+            {
+              "op": "readList",
+              "target": "detail-cells",
+              "text": "Style Number",
+              "as": "style-number"
+            },
+            {
+              "op": "readList",
+              "target": "selected-color",
+              "as": "color"
+            },
+            {
+              "op": "readList",
+              "target": "selected-fit",
+              "as": "fit"
+            },
+            {
+              "op": "readList",
+              "target": "selected-size",
+              "as": "size"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "azazie",
+      "title": "Azazie",
+      "origin": "https://www.azazie.com",
+      "paths": [
+        "/products/"
+      ],
+      "targets": {
+        "product-heading": "#name-des h1",
+        "product-labels": "#name-des h1 [role=\"note\"][aria-label^=\"Label:\"]",
+        "selected-color": "[role=\"combobox\"][aria-label^=\"Color selection\"]",
+        "selected-special-size": ".custom-tabs .custom-tabs-item.active",
+        "selected-size": ".text-item-selected .selected-size",
+        "try-on-link": "a.sample-try-link",
+        "reviews-link": "a[href*=\"azazie.com/reviews/\"], a[href^=\"/reviews/\"]"
+      },
+      "recipes": [
+        {
+          "id": "read-product-metadata",
+          "title": "Read the product, selected color and size, and Azazie identifiers on an open product page",
+          "kind": "get",
+          "effect": "read",
+          "steps": [
+            {
+              "op": "read",
+              "target": "product-heading",
+              "as": "heading"
+            },
+            {
+              "op": "readList",
+              "target": "product-labels",
+              "attributes": [
+                "aria-label"
+              ],
+              "as": "labels"
+            },
+            {
+              "op": "readList",
+              "target": "selected-color",
+              "attributes": [
+                "aria-label"
+              ],
+              "as": "color"
+            },
+            {
+              "op": "readList",
+              "target": "selected-special-size",
+              "as": "special-size"
+            },
+            {
+              "op": "readList",
+              "target": "selected-size",
+              "as": "size"
+            },
+            {
+              "op": "readList",
+              "target": "try-on-link",
+              "attributes": [
+                "href"
+              ],
+              "as": "try-on"
+            },
+            {
+              "op": "readList",
+              "target": "reviews-link",
+              "attributes": [
+                "href"
+              ],
+              "as": "reviews"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "workflows": []
+}

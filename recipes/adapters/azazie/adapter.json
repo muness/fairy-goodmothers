@@ -1,0 +1,17 @@
+{
+  "id": "azazie",
+  "title": "Azazie",
+  "origin": "https://www.azazie.com",
+  "paths": [
+    "/products/"
+  ],
+  "targets": {
+    "product-heading": "#name-des h1",
+    "product-labels": "#name-des h1 [role=\"note\"][aria-label^=\"Label:\"]",
+    "selected-color": "[role=\"combobox\"][aria-label^=\"Color selection\"]",
+    "selected-special-size": ".custom-tabs .custom-tabs-item.active",
+    "selected-size": ".text-item-selected .selected-size",
+    "try-on-link": "a.sample-try-link",
+    "reviews-link": "a[href*=\"azazie.com/reviews/\"], a[href^=\"/reviews/\"]"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "id": "read-product-metadata",
+  "title": "Read the product name, store vendor label, style number and selected color, fit and size on an open Adrianna Papell product page",
+  "kind": "get",
+  "effect": "read",
+  "steps": [
+    {
+      "op": "read",
+      "target": "product-title",
+      "as": "title"
+    },
+    {
+      "op": "readList",
+      "target": "vendor-link",
+      "attributes": [
+        "href"
+      ],
+      "as": "vendor"
+    },
+    {
+      "op": "readList",
+      "target": "detail-cells",
+      "text": "Style Number",
+      "as": "style-number"
+    },
+    {
+      "op": "readList",
+      "target": "selected-color",
+      "as": "color"
+    },
+    {
+      "op": "readList",
+      "target": "selected-fit",
+      "as": "fit"
+    },
+    {
+      "op": "readList",
+      "target": "selected-size",
+      "as": "size"
+    }
+  ]
+}

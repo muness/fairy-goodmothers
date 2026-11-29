@@ -1,0 +1,16 @@
+{
+  "id": "adrianna-papell",
+  "title": "Adrianna Papell",
+  "origin": "https://www.adriannapapell.com",
+  "paths": [
+    "/products/"
+  ],
+  "targets": {
+    "product-title": ".productView-details .productView-title > span",
+    "vendor-link": ".productView-details .productView-info-value > a[href^=\"/collections/\"]",
+    "detail-cells": "#tab-description .td_desc",
+    "selected-color": ".productView-variants .cstm__color [data-header-option]",
+    "selected-fit": ".productView-variants input[name=\"FIT\"]:checked + label",
+    "selected-size": ".productView-variants input[name=\"SIZE\"]:checked + label"
+  }
+}

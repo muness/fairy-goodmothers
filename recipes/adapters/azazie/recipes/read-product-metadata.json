@@ -1,0 +1,55 @@
+{
+  "id": "read-product-metadata",
+  "title": "Read the product, selected color and size, and Azazie identifiers on an open product page",
+  "kind": "get",
+  "effect": "read",
+  "steps": [
+    {
+      "op": "read",
+      "target": "product-heading",
+      "as": "heading"
+    },
+    {
+      "op": "readList",
+      "target": "product-labels",
+      "attributes": [
+        "aria-label"
+      ],
+      "as": "labels"
+    },
+    {
+      "op": "readList",
+      "target": "selected-color",
+      "attributes": [
+        "aria-label"
+      ],
+      "as": "color"
+    },
+    {
+      "op": "readList",
+      "target": "selected-special-size",
+      "as": "special-size"
+    },
+    {
+      "op": "readList",
+      "target": "selected-size",
+      "as": "size"
+    },
+    {
+      "op": "readList",
+      "target": "try-on-link",
+      "attributes": [
+        "href"
+      ],
+      "as": "try-on"
+    },
+    {
+      "op": "readList",
+      "target": "reviews-link",
+      "attributes": [
+        "href"
+      ],
+      "as": "reviews"
+    }
+  ]
+}

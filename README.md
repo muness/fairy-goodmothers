@@ -106,6 +106,10 @@ Set `"env": {"FGM_DATA_DIR": "/some/folder"}` to use another folder. To use a se
 
 It prints a summary without links, such as `{ "tab": 123, "album": "ALBUM_ID", "file": "…", "rows": 48, "added": 48 }`. Add `--print` to include the rows. With `--tab` and `--album` together, it refuses a tab that shows a different album. A single read returns at most 500 photos. For a long album, read, scroll down, and read again with `--append`, scrolling from top to bottom only.
 
+## Optional retailer recipes
+
+[`recipes/`](recipes/) holds read-only Browser Recipes for Adrianna Papell and Azazie product pages, packed into one importable [`recipes/catalog.json`](recipes/catalog.json). Album intake doesn't need them. See [recipes/README.md](recipes/README.md) to install and run them.
+
 ## Not part of the normal workflow: `neo_album.py`
 
 `neo_album.py` downloads a whole album as a ZIP through BrowserOS neo ("Download all"). The extension doesn't use it, and the volunteer workflow doesn't need it: the extension fetches only the photos still to do, one at a time. Run it only when someone explicitly asks for a bulk copy. See its `--help`.
@@ -129,3 +133,4 @@ Everything is synthetic. Nothing contacts a browser, Google Photos, or a retaile
 - `test_mcpb_bundle.py` builds the `.mcpb`, unpacks it, and runs the server from the bundle with the manifest's own command.
 - `test_desktop_units.py` covers link parsing, EXIF, image prep, label times, and how readings from several photos merge.
 - `test_album_links.py`, `test_incremental_state.py`, `test_enrichment.py`, and `test_neo_album.py` test the other modules.
+- `test_retailer_recipes.py` checks that `recipes/catalog.json` is current and that every retailer recipe only reads. With `BROWSER_RECIPES_RUNTIME` and `JSDOM_DIR` set, it also runs the recipes through Browser Recipes' validator and page code on synthetic pages. See [recipes/README.md](recipes/README.md).
