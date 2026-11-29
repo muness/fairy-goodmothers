@@ -17,7 +17,7 @@ A Cowork plugin could contain `.claude-plugin/plugin.json`, `skills/inventory/SK
 
 Claude’s Google Sheets connector can edit an existing Sheet from Desktop Chat. Google Drive handles file discovery and sharing. For volunteers who prefer working inside the spreadsheet, the Claude for Google Workspace sidebar is a separate option. Confirm which surface can access the inventory tools and the target Sheet with her account. No custom Google service or credentials are needed in the charity repo to try the native connector.
 
-A starting instruction A volunteer can customize:
+A volunteer could start with this instruction and edit it as needed.
 
 > When I ask to sync a donation, use the Sheet and tab I give you. Match on the dress tag in the Inventory Number column. If more than one row matches, put the dress on my review list. Add missing dresses, fill empty product fields on matching rows, and preserve formulas, volunteer notes, and existing values. Show me the proposed additions and conflicts before applying them.
 
