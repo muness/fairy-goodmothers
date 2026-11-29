@@ -8,7 +8,7 @@ A volunteer needs two normal installs, one in Claude and one in Chrome. Claude w
 
 | File | What it is |
 | --- | --- |
-| [`fairy-goodmothers-0.3.0.mcpb`](fairy-goodmothers-0.3.0.mcpb) | The Claude Desktop extension. It includes the Browser Recipes connection program from [open-horizon-labs/browser-recipes @ `aef8dab`](https://github.com/open-horizon-labs/browser-recipes/commit/aef8daba1459ec9c83a402653ab2d19323f22034) (Apache-2.0), so there's nothing to install from a terminal |
+| [`fairy-goodmothers-0.3.1.mcpb`](fairy-goodmothers-0.3.1.mcpb) | The Claude Desktop extension. It includes the Browser Recipes connection program from [open-horizon-labs/browser-recipes @ `aef8dab`](https://github.com/open-horizon-labs/browser-recipes/commit/aef8daba1459ec9c83a402653ab2d19323f22034) (Apache-2.0), so there's nothing to install from a terminal |
 | [`SHA256SUMS`](SHA256SUMS) | Checksum. Run `shasum -a 256 -c SHA256SUMS` here to check the download |
 
 These files live only in this private repository and aren't published anywhere else. To get the `.mcpb`, open it on GitHub and choose **Download raw file**.
@@ -17,7 +17,7 @@ These files live only in this private repository and aren't published anywhere e
 
 You need a Mac with Google Chrome and Claude Desktop, signed in to the Google account the donation albums are shared with.
 
-1. **Install in Claude.** Double-click `fairy-goodmothers-0.3.0.mcpb`. Claude Desktop opens it. Click **Install**, and keep the suggested inventory folder (`Documents/Fairy Goodmothers`) or pick another. If macOS asks to install the "command line developer tools", click **Install**. They provide the Python the extension runs on.
+1. **Install in Claude.** Double-click `fairy-goodmothers-0.3.1.mcpb`. Claude Desktop opens it. Click **Install**, and keep the suggested inventory folder (`Documents/Fairy Goodmothers`) or pick another. If macOS asks to install the "command line developer tools", click **Install**. They provide the Python the extension runs on.
 2. **Start a chat with the album link.** In Claude Desktop, say:
 
    > Catalog this donation album: https://photos.google.com/share/…
@@ -35,6 +35,7 @@ You need a Mac with Google Chrome and Claude Desktop, signed in to the Google ac
    | Ready | Claude continues with the same album link and goes through the photos still to do |
 
    After each step she tells Claude it's done. Claude checks again and gives the next step, or starts on the album.
+3. **Open the workbook.** When the photos are done, Claude gives the path of the inventory workbook (`inventory/<batch>-inventory.xlsx` in the inventory folder). Its **Inventory** tab has one short row per dress, with `Check` on rows a person should look at. Its **Metadata** tab has every detail. A CSV with the same rows sits next to it.
 
 Every permission is the usual kind she grants herself: Chrome's **Add to Chrome**, Browser Recipes' own switches and prompts, and Claude's tool approvals. Claude never changes Chrome's or Browser Recipes' settings.
 
@@ -44,7 +45,7 @@ Claude also supports plugins (a skill plus a bundled server). Anthropic's docume
 
 ## Updating and removing
 
-- **Claude extension:** double-click a newer `.mcpb`. Progress in the inventory folder is kept. If the bundled connection program changed, Claude says the connection needs an update and asks for her OK again before replacing it.
+- **Claude extension:** double-click a newer `.mcpb`. Progress in the inventory folder is kept. (0.3.1 adds the inventory workbook. Ask Claude to build the inventory again to get one for an album done earlier. That uses the saved readings and doesn't look at the photos again.) If the bundled connection program changed, Claude says the connection needs an update and asks for her OK again before replacing it.
 - **Browser Recipes:** Chrome updates it from the store automatically.
 - **Removing the connection:** delete `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/org.openhorizonlabs.tab_recipes.json` and the folder `~/Library/Application Support/Fairy Goodmothers/browser-connection`. If Claude replaced an earlier Browser Recipes connection file, a copy is in that folder's `backups/`.
 

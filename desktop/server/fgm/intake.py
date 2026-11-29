@@ -10,7 +10,10 @@ Private files, all under the inventory folder (0700 folders, 0600 files):
     intake.sqlite3                  incremental state (photos, decisions, items, history)
     albums.json                     batch name and last browser tab per album
     cache/<album>/<photo>.jpg       the one copy downloaded for each photo looked at
+    inventory/<batch>-inventory.xlsx  the file to open: an Inventory tab (one short row per dress) and a
+                                      Metadata tab (every column below, same rows, all values as text)
     inventory/<batch>-observed.csv  items only
+    inventory/<batch>-observed.xlsx items only, as a workbook (when built without retailer details)
     inventory/<batch>-inventory.csv final file: items plus retailer details, with photo links
     inventory/<batch>-enrichment.json   last retailer lookup, reused while items are unchanged
 """
@@ -30,7 +33,7 @@ from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 
-from . import album, bridge, imaging, onboarding
+from . import album, bridge, imaging, onboarding, workbook
 
 ITEM_FIELDS = ("inventory_number", "style", "tagged_color", "us_size", "retail_id", "code128_value", "tag_qr_url")
 BASE_COLUMNS = ("inventory_number", "donation_batch", "style", "tagged_color", "us_size", "retail_id",
@@ -627,6 +630,31 @@ def write_csv(path, rows, columns):
     write_private(path, out.getvalue())
 
 
+def write_workbook(path, rows, columns, tally):
+    """Write the .xlsx next to the CSV. Returns (summary or None, warnings): the CSV stands even if this fails."""
+    complete = tally["pending"] == 0 and tally["review"] == 0 and tally.get("processing", 0) == 0
+    description = ("Covers only the photos the browser had loaded when the album was synced. "
+                   + ("All of those photos were decided." if complete else
+                      f"PARTIAL: {tally['pending']} photo(s) still to do and {tally['review']} waiting for a person."))
+    header, values = workbook.from_dicts(rows, columns)
+    try:
+        return workbook.save(path, header, values, description, writer=write_private), []
+    except (workbook.WorkbookError, OSError) as error:
+        return None, [f"The workbook couldn't be written ({error}); the CSV has every row."]
+
+
+def _with_workbook(result, path, rows, columns, tally):
+    book, warnings = write_workbook(path, rows, columns, tally)
+    result.setdefault("warnings", [])
+    result["warnings"] = list(result["warnings"]) + warnings
+    if book:
+        result.update(workbook=book["file"], primary_file=book["file"], rows_to_check=book["rows_to_check"],
+                      rows_without_flags=book["rows_without_flags"])
+    else:
+        result.update(workbook=None, primary_file=result["file"])
+    return result
+
+
 def load_enrichment():
     try:
         module = importlib.import_module("enrichment")
@@ -706,7 +734,7 @@ def build(album_id, enrich=True, wait_seconds=45, progress=None):
               "listing_complete": "unknown (only the photos the browser had loaded are known)"}
     if not enrich:
         result.update(status="done", file=result["observed_file"], enriched=False, columns=len(columns))
-        return result
+        return _with_workbook(result, folder / f"{name}-observed.xlsx", rows, columns, tally)
     module = load_enrichment()
     digest = hashlib.sha256((json.dumps(rows, sort_keys=True) + _fingerprint(module)).encode()).hexdigest()
     cache_path = folder / f"{name}-enrichment.json"
@@ -748,7 +776,7 @@ def build(album_id, enrich=True, wait_seconds=45, progress=None):
             statuses[column] = dict(sorted(tallies.items(), key=lambda kv: -kv[1])[:6])
     result.update(status="done", file=str(final_path.resolve()), enriched=True, columns=len(columns) + len(added),
                   retailer_columns_added=len(added), retailer_status_counts=statuses, warnings=warnings)
-    return result
+    return _with_workbook(result, folder / f"{name}-inventory.xlsx", enriched, columns + added, tally)
 
 
 # --------------------------------------------------------------------------- Google Sheets directions
@@ -792,7 +820,7 @@ def sheet_directions():
     return path, path.read_text(encoding="utf-8"), created
 
 
-def latest_inventory_file():
+def latest_inventory_file(suffix=".csv"):
     folder = data_dir() / "inventory"
-    files = sorted(folder.glob("*-inventory.csv"), key=lambda p: p.stat().st_mtime) if folder.is_dir() else []
+    files = sorted(folder.glob("*-inventory" + suffix), key=lambda p: p.stat().st_mtime) if folder.is_dir() else []
     return str(files[-1].resolve()) if files else None

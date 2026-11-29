@@ -2,9 +2,9 @@
   "manifest_version": "0.3",
   "name": "fairy-goodmothers",
   "display_name": "Fairy Goodmothers Donation Intake",
-  "version": "0.3.0",
-  "description": "Turn a shared Google Photos donation album into a private inventory CSV, one photo at a time.",
-  "long_description": "Paste a shared album link and Claude takes it from there: it walks you through adding Browser Recipes from the Chrome Web Store and connecting it (with your OK), then goes through the photos still to do one at a time, records what the dress tags say, and builds a private inventory CSV with photo links and public retailer details. Progress is saved after every photo, so you can stop and continue later. Includes the Browser Recipes connection program (Apache-2.0, open-horizon-labs/browser-recipes), so there's nothing to install from a terminal.",
+  "version": "0.3.1",
+  "description": "Turn a shared Google Photos donation album into a private inventory workbook (Excel) and CSV, one photo at a time.",
+  "long_description": "Paste a shared album link and Claude takes it from there: it walks you through adding Browser Recipes from the Chrome Web Store and connecting it (with your OK), then goes through the photos still to do one at a time, records what the dress tags say, and builds a private inventory workbook: an Inventory tab with one short row per dress and a Metadata tab with every detail, including photo links and public retailer details. The same rows are also saved as a CSV. Progress is saved after every photo, so you can stop and continue later. Includes the Browser Recipes connection program (Apache-2.0, open-horizon-labs/browser-recipes), so there's nothing to install from a terminal.",
   "author": {
     "name": "Fairy Goodmothers volunteers"
   },
@@ -13,7 +13,8 @@
     "inventory",
     "google photos",
     "donations",
-    "csv"
+    "csv",
+    "excel"
   ],
   "server": {
     "type": "python",
@@ -60,7 +61,7 @@
     },
     {
       "name": "build_inventory_csv",
-      "description": "Write the private inventory CSV with photo links and retailer details."
+      "description": "Write the private inventory workbook (Inventory and Metadata tabs) and CSV."
     },
     {
       "name": "sheet_directions",
@@ -74,11 +75,11 @@
   "prompts": [
     {
       "name": "catalog_donation_album",
-      "description": "Turn a shared Google Photos donation album into the inventory CSV, setting up the browser first if needed.",
+      "description": "Turn a shared Google Photos donation album into the inventory workbook, setting up the browser first if needed.",
       "arguments": [
         "album_link"
       ],
-      "text": "Please catalog this donation album for Fairy Goodmothers and give me the inventory CSV.\nAlbum link: ${arguments.album_link}\nStart with the album link. If my browser isn't set up yet, walk me through it one step at a time, then continue with the same album. Go through the photos still to do one at a time (save each before the next), then review and build the CSV. Tell me the file path, how many photos are done or still to do, and which rows need checking."
+      "text": "Please catalog this donation album for Fairy Goodmothers and give me the inventory workbook.\nAlbum link: ${arguments.album_link}\nStart with the album link. If my browser isn't set up yet, walk me through it one step at a time, then continue with the same album. Go through the photos still to do one at a time (save each before the next), then review and build the inventory. Tell me the workbook path, how many photos are done or still to do, and which rows need checking."
     },
     {
       "name": "update_google_sheet",

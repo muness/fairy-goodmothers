@@ -8,8 +8,8 @@ from .mcp import Prompt, Tool, ToolError, text_result
 
 INSTRUCTIONS = """\
 Fairy Goodmothers donation intake. A volunteer gives you a shared Google Photos album of donated dresses; you \
-record what each photo's tags say and return a private inventory CSV. Work is saved photo by photo, so any \
-session can stop and a later one continues where it left off.
+record what each photo's tags say and return a private inventory workbook (.xlsx, with the same rows also saved as \
+a CSV). Work is saved photo by photo, so any session can stop and a later one continues where it left off.
 
 Start with sync_album and the album link, even if nothing else is set up yet: it saves the link and, if the browser \
 side isn't ready, returns the next setup step for this volunteer (install Browser Recipes from the Chrome Web Store, \
@@ -34,9 +34,11 @@ association "confirmed" only when this photo itself shows that item's inventory 
    Never guess or invent a value; leave it blank, list doubtful readings in uncertain_fields and illegible ones in \
 unreadable_fields.
 3. If a photo fails to load, it stays pending; move on and retry it later.
-4. review_batch, then build_inventory_csv (call again while it says "working"). Report the file path, the number \
-of rows, how many photos are done / pending / need review, and that the photo list only covers photos the browser \
-had loaded. Never call the inventory complete while photos are pending or need review.
+4. review_batch, then build_inventory_csv (call again while it says "working"). Give the volunteer the workbook \
+path first: its Inventory tab has one short row per dress, and its Metadata tab keeps every column. Report the \
+number of rows, how many rows say Check, how many photos are done / pending / need review, and that the photo list \
+only covers photos the browser had loaded. "No flags" only means nothing was marked doubtful; don't call it \
+verified. Never call the inventory complete while photos are pending or need review.
 5. To put the results into the charity's Google Sheet, call sheet_directions and follow the volunteer's own \
 directions with the Google Sheets connector, showing proposed changes before writing.
 
@@ -178,11 +180,14 @@ def sheet_directions(args, ctx):
     lines = [("I created the volunteer's Google Sheets directions file from the starting template: " if created
               else "The volunteer's Google Sheets directions (they can edit this file any time): ") + str(path),
              "", text.strip(), ""]
+    book = intake.latest_inventory_file(".xlsx")
     lines.append(f"Latest inventory CSV: {latest}" if latest else "No inventory CSV has been built yet.")
+    if book:
+        lines.append(f"Latest inventory workbook (for people to read; use the CSV for Sheet updates): {book}")
     lines.append("Use the Google Sheets connector to make the changes; show the proposed additions and conflicts and "
                  "get the volunteer's OK before writing. If the Sheets connector isn't available, say so.")
     return text_result("\n".join(lines), structured={"directions_file": str(path), "created": created,
-                                                     "inventory_csv": latest})
+                                                     "inventory_csv": latest, "inventory_workbook": book})
 
 
 @_guard
@@ -297,10 +302,16 @@ def build_inventory_csv(args, ctx):
     if result["status"] == "working":
         return text_result(f"Still looking up retailer details ({result['seconds_so_far']}s so far). Call "
                            "build_inventory_csv again to keep waiting.", structured=result)
-    text = [f"Inventory file: {result['file']}", f"{result['rows']} row(s), {result['columns']} columns.",
-            f"Photos: {result['photos_done']} done, {result['photos_pending']} to do, "
-            f"{result['photos_needing_review']} need review — {result['coverage']}.",
-            "The photo list covers only photos the browser had loaded when synced."]
+    text = []
+    if result.get("workbook"):
+        text += [f"Inventory workbook (open this): {result['workbook']}",
+                 f"  Inventory tab: {result['rows']} row(s), one per dress; {result['rows_to_check']} say Check, "
+                 f"{result['rows_without_flags']} say No flags (nothing marked doubtful; not a verification).",
+                 f"  Metadata tab: all {result['columns']} columns for the same rows, every value kept as text."]
+    text += [f"CSV (same rows, all columns): {result['file']}",
+             f"Photos: {result['photos_done']} done, {result['photos_pending']} to do, "
+             f"{result['photos_needing_review']} need review — {result['coverage']}.",
+             "The photo list covers only photos the browser had loaded when synced."]
     if result.get("enriched"):
         text.append(f"Retailer lookup added {result['retailer_columns_added']} column(s).")
         for column, tallies in result.get("retailer_status_counts", {}).items():
@@ -308,8 +319,9 @@ def build_inventory_csv(args, ctx):
     else:
         text.append("No retailer details (enrich=false).")
     text += [f"Warning: {w}" for w in result.get("warnings", [])]
-    text.append("To open it in Google Sheets: File → Import → Upload, and turn off \"Convert text to numbers, "
-                "dates, and formulas\" so IDs keep their leading zeros.")
+    text.append("The workbook opens in Excel, Numbers or Google Sheets with IDs kept as text. To import the CSV into "
+                "Google Sheets instead: File → Import → Upload, and turn off \"Convert text to numbers, dates, and "
+                "formulas\" so IDs keep their leading zeros.")
     return text_result("\n".join(text), structured=result)
 
 
@@ -413,10 +425,12 @@ TOOLS = [
          "Summarize the batch: items with their photos, uncertain or conflicting readings, photos that need a "
          "person, photos that failed to load, and how many are still to do.",
          {"type": "object", "properties": {"batch": _BATCH}}, review_batch, {"readOnlyHint": True}),
-    Tool("build_inventory_csv", "Build the inventory CSV",
-         "Write the private inventory CSV from everything saved so far (all sessions), with photo links and public "
-         "retailer details (product page URL, identifiers and where each came from). Returns the file path and "
-         "says whether any photos are still undecided. If it says 'working', call it again.",
+    Tool("build_inventory_csv", "Build the inventory workbook",
+         "Write the private inventory workbook (.xlsx) and CSV from everything saved so far (all sessions). The "
+         "workbook's Inventory tab has one short row per dress (tag number, brand, style, tagged color, US size, "
+         "Check / No flags with the reason, one photo link); its Metadata tab and the CSV keep every column, "
+         "including photo links and public retailer details. Returns both paths (workbook first) and says whether "
+         "any photos are still undecided. If it says 'working', call it again.",
          {"type": "object", "properties": {
              "enrich": {"type": "boolean", "description": "Add retailer details (default true)."},
              "wait_seconds": {"type": "number", "minimum": 0, "maximum": 55},
@@ -424,7 +438,7 @@ TOOLS = [
          build_inventory_csv, {"readOnlyHint": False, "openWorldHint": True}),
     Tool("sheet_directions", "Google Sheets directions",
          "Get the volunteer's own, editable directions for putting inventory rows into the charity's Google Sheet "
-         "(created from a starting template the first time), plus the latest inventory CSV path.",
+         "(created from a starting template the first time), plus the latest inventory CSV and workbook paths.",
          {"type": "object", "properties": {}}, sheet_directions, {"readOnlyHint": False, "idempotentHint": True}),
     Tool("list_batches", "List batches", "List the donation albums worked on from this computer, with progress.",
          {"type": "object", "properties": {}}, list_batches, {"readOnlyHint": True}),
@@ -433,12 +447,12 @@ TOOLS = [
 
 def _intake_prompt(arguments):
     link = (arguments.get("album_link") or "").strip()
-    return ("Please catalog this donation album for Fairy Goodmothers and give me the inventory CSV.\n"
+    return ("Please catalog this donation album for Fairy Goodmothers and give me the inventory workbook.\n"
             f"Album link: {link or '(ask me for it)'}\n"
             "Start with the album link. If my browser isn't set up yet, walk me through it one step at a time, then "
             "continue with the same album. Go through the photos still to do one at a time (save each before the "
-            "next), then review and build the CSV. Tell me the file path, how many photos are done or still to do, "
-            "and which rows need checking.")
+            "next), then review and build the inventory. Tell me the workbook path, how many photos are done or still "
+            "to do, and which rows need checking.")
 
 
 def _sheet_prompt(arguments):
@@ -449,7 +463,7 @@ def _sheet_prompt(arguments):
 
 PROMPTS = [
     Prompt("catalog_donation_album", "Catalog a donation album",
-           "Turn a shared Google Photos donation album into the inventory CSV, setting up the browser first if "
+           "Turn a shared Google Photos donation album into the inventory workbook, setting up the browser first if "
            "needed and picking up where the last session stopped.",
            [{"name": "album_link", "description": "Shared album link", "required": True}],
            _intake_prompt),

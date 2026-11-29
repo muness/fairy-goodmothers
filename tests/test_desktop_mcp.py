@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 
 from mcp_support import FAKE_BRIDGE, FIXTURES, ROOT, McpStdioClient, images_of, text_of
+from xlsx_support import read as read_xlsx
 
 FAKES = ROOT / "tests" / "fakes"
 ALBUM = "https://photos.google.com/share/SYNTH-ALBUM-B"
@@ -148,6 +149,24 @@ class DesktopServerTest(unittest.TestCase):
         self.assertEqual(list(row)[:12], ["inventory_number", "donation_batch", "style", "tagged_color", "us_size",
                                           "retail_id", "code128_value", "tag_photo_url", "tag_photo_taken",
                                           "overall_photo_url", "tag_qr_url", "review_note"])
+        # The workbook is the primary file: Inventory tab (seven columns) and Metadata tab (every CSV value).
+        self.assertEqual(built["primary_file"], built["workbook"])
+        self.assertEqual(Path(built["workbook"]).name, "test-batch-inventory.xlsx")
+        self.assertEqual(stat.S_IMODE(Path(built["workbook"]).stat().st_mode), 0o600)
+        self.assertEqual((built["rows_to_check"], built["rows_without_flags"]), (1, 0))
+        text = text_of(client.call("build_inventory_csv"))
+        self.assertTrue(text.startswith("Inventory workbook (open this): "), text)
+        self.assertIn("not a verification", text)
+        sheets = read_xlsx(built["workbook"])
+        self.assertEqual(sheets["Inventory"]["rows"], [
+            ["Tag number", "Brand", "Style", "Tagged color", "US size", "Check", "Photo"],
+            ["9001", sheets["Inventory"]["rows"][1][1], "SYNTH STYLE", "TEAL", "6", "Check", "Tag photo"]])
+        self.assertEqual(sheets["Inventory"]["links"], {"G2": ALBUM + "/photo/SYNTH-B1"})
+        meta = sheets["Metadata"]["rows"]
+        self.assertEqual(meta[0][3:], list(row))
+        self.assertEqual(meta[1][3:], list(row.values()))
+        self.assertEqual(meta[1][1], "photo link not confirmed (photo 2)")
+        self.assertEqual(built["file"], str(path))  # the CSV API is unchanged
         # Links stay in the private file, never in what Claude is told.
         self.assertNotIn("photos.google.com/share", "".join(client.raw_stdout))
 
@@ -324,6 +343,8 @@ class DesktopServerTest(unittest.TestCase):
         self.assertIn("observed.csv", text_of(result))
         observed = self.ok(client.call("build_inventory_csv", {"enrich": False}))["structuredContent"]
         self.assertFalse(observed["enriched"])
+        self.assertEqual(Path(observed["workbook"]).name, Path(observed["file"]).stem + ".xlsx")
+        self.assertTrue(observed["workbook"].endswith("-observed.xlsx"))
 
     def test_private_files_and_folders(self):
         client = self.server()

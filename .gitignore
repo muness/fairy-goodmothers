@@ -4,3 +4,4 @@ private/
 *.tmp
 __pycache__/
 dist/
+*.xlsx

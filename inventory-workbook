@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Turn an inventory CSV into an Excel workbook (.xlsx) next to it, with every value kept exactly.
+
+    ./inventory-workbook private/donation-inventory.csv          # -> private/donation-inventory.xlsx
+    ./inventory-workbook INVENTORY.csv --out OTHER.xlsx
+
+The workbook's Inventory tab has seven columns per dress (Tag number, Brand, Style, Tagged color, US size,
+Check, Photo). Its Metadata tab has the same rows: Tag number, What to check, Brand from, then every CSV
+column with its original name and value, as text. The CSV is only read. Prints a summary without links:
+{"file": ..., "rows": ..., "rows_to_check": ..., "rows_without_flags": ..., "metadata_columns": ...}
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "desktop" / "server"))
+from fgm import workbook  # noqa: E402
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="inventory-workbook", description=__doc__.splitlines()[0])
+    parser.add_argument("csv", type=Path, help="The inventory CSV to read")
+    parser.add_argument("--out", type=Path, help="Where to write the .xlsx (default: next to the CSV)")
+    options = parser.parse_args(argv)
+    out = options.out or options.csv.with_suffix(".xlsx")
+    if out.suffix.lower() != ".xlsx" or out.resolve() == options.csv.resolve():
+        parser.error("--out must be a different file ending in .xlsx")
+    try:
+        header, rows = workbook.read_csv(options.csv)
+        summary = workbook.save(out, header, rows, "Converted from an inventory CSV; every column is on the "
+                                "Metadata tab.")
+    except (OSError, UnicodeDecodeError, workbook.WorkbookError) as error:
+        print(f"inventory-workbook: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps(summary))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

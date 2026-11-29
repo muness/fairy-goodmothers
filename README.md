@@ -1,9 +1,10 @@
 # Fairy Goodmothers inventory tools
 
-Fairy Goodmothers keeps photos of donated dresses in shared Google Photos albums. This folder turns one of those albums into an inventory CSV:
+Fairy Goodmothers keeps photos of donated dresses in shared Google Photos albums. This folder turns one of those albums into an inventory workbook (Excel `.xlsx`) and CSV:
 
-- **Claude Desktop extension** (`desktop/`). A volunteer gives Claude the album link. Claude looks at the photos one at a time, records what the dress tags say, and returns a private CSV with photo links and public retailer details. It saves progress after every photo, so work can stop and continue in a later chat.
+- **Claude Desktop extension** (`desktop/`). A volunteer gives Claude the album link. Claude looks at the photos one at a time, records what the dress tags say, and returns a private inventory workbook: a short Inventory tab, plus a Metadata tab with photo links and public retailer details. The same rows are also saved as a CSV. It saves progress after every photo, so work can stop and continue in a later chat.
 - **`album-links`**. A command-line tool that saves the album's photo links to a CSV. See [album-links](#album-links).
+- **`inventory-workbook`**. A command-line tool that turns an inventory CSV into the same workbook. See [inventory-workbook](#inventory-workbook).
 
 Both read the album through **Browser Recipes**, which runs in the volunteer's own signed-in browser. Many donation albums are shared with a Google account rather than by a public link. Google answers "not found" when anyone else asks for them, so the signed-in browser is the only way to see those photos.
 
@@ -48,7 +49,7 @@ Or pick **Catalog a donation album** from the **+** menu. Claude:
    - `needs_review`: a person must decide.
 
    A photo is marked done only once its decision is saved. A photo that fails to load stays on the to-do list with the error, and it's tried again later, never skipped.
-3. **Builds the CSV** (`review_batch`, `build_inventory_csv`). Every row comes from everything saved so far, across chats, with the photo links and the retailer lookup from `enrichment.py`. Claude reports the file path and how many photos are done, still to do, or waiting for a person.
+3. **Builds the workbook and CSV** (`review_batch`, `build_inventory_csv`). Every row comes from everything saved so far, across chats, with the photo links and the retailer lookup from `enrichment.py`. Claude gives the workbook's path first, then the CSV's. It also says how many rows say Check and how many photos are done, still to do, or waiting for a person.
 
 To continue later, say "continue the donation album". Claude only looks at the photos still to do. A second pass over a finished album fetches nothing.
 
@@ -60,10 +61,22 @@ Everything stays in the inventory folder, readable only by the volunteer's accou
 | --- | --- |
 | `intake.sqlite3` | Progress: every photo seen, its decision and readings, failures, history |
 | `cache/<album>/` | The one copy of each photo Claude has looked at, so zooming or a later chat doesn't fetch it again |
-| `inventory/<batch>-inventory.csv` | The final CSV: tag readings, photo links, review notes, retailer details |
-| `inventory/<batch>-observed.csv` | The same rows without retailer details |
+| `inventory/<batch>-inventory.xlsx` | **The file to open.** Inventory tab (seven columns per dress) and Metadata tab (everything in the CSV) |
+| `inventory/<batch>-inventory.csv` | The same rows as one CSV: tag readings, photo links, review notes, retailer details |
+| `inventory/<batch>-observed.csv` | The same rows without retailer details (`-observed.xlsx` too when built with `enrich=false`) |
 
-The first 12 CSV columns are `inventory_number, donation_batch, style, tagged_color, us_size, retail_id, code128_value, tag_photo_url, tag_photo_taken, overall_photo_url, tag_qr_url, review_note`. Then come `photo_links` (every photo of that dress), the photo positions and how they were linked, the uncertain fields, and the retailer columns. To open it in Google Sheets, use File → Import → Upload, and turn off "Convert text to numbers, dates, and formulas" so IDs keep their leading zeros.
+The first 12 CSV columns are `inventory_number, donation_batch, style, tagged_color, us_size, retail_id, code128_value, tag_photo_url, tag_photo_taken, overall_photo_url, tag_qr_url, review_note`. Then come `photo_links` (every photo of that dress), the photo positions and how they were linked, the uncertain fields, and the retailer columns. To import the CSV into Google Sheets, use File → Import → Upload, and turn off "Convert text to numbers, dates, and formulas" so IDs keep their leading zeros. The `update_google_sheet` workflow reads the CSV.
+
+The workbook has two tabs with the same rows in the same order:
+
+- **Inventory**: seven columns a volunteer can read at a glance: **Tag number, Brand, Style, Tagged color, US size, Check, Photo**. The header row stays put while scrolling, and every column has a filter.
+  - **Check** says `Check` when a person should look at the row: a photo link isn't confirmed, a reading is unsure or unreadable, two photos disagree, the retailer page shows a different style or color or doesn't offer the size, or the volunteer's brand differs from the retailer's. Otherwise it says `No flags`. That only means nothing was marked doubtful. It doesn't mean anyone verified the row.
+  - **Photo** links to the dress's tag photo, or its dress photo if no tag photo was saved. It reads `(not confirmed)` when the intake didn't confirm that this photo shows this dress.
+  - **Brand** is the retailer's brand when the lookup found one, or else the brand the volunteer reported. How sure it is appears on the Metadata tab.
+- **Metadata**: `Tag number`, then two summaries, `What to check` (the reasons behind Check) and `Brand from` (retailer page verified, retailer match likely, volunteer reported, or not found). Then come all the CSV's columns with their original names and values, including any columns the tools don't know about.
+
+Every cell is stored as text, so tag numbers, barcodes and retailer IDs keep their leading zeros and long digits. The workbook opens in Excel, Numbers and Google Sheets (upload it to Drive).
+
 
 To put rows into the charity's Google Sheet from the same chat, use the **Update the inventory Google Sheet** prompt. Claude reads the volunteer's own directions (`sheet_directions` creates `Google Sheets directions.md` in the inventory folder from a starting template, and she can edit it any time). It then uses Claude's Google Sheets connector, showing the proposed additions and conflicts before writing.
 
@@ -106,6 +119,17 @@ Set `"env": {"FGM_DATA_DIR": "/some/folder"}` to use another folder. To use a se
 
 It prints a summary without links, such as `{ "tab": 123, "album": "ALBUM_ID", "file": "…", "rows": 48, "added": 48 }`. Add `--print` to include the rows. With `--tab` and `--album` together, it refuses a tab that shows a different album. A single read returns at most 500 photos. For a long album, read, scroll down, and read again with `--append`, scrolling from top to bottom only.
 
+## inventory-workbook
+
+`inventory-workbook` turns an inventory CSV into the workbook described above, next to the CSV. It only reads the CSV. Extra cells beyond the header row get their own `extra_column_<n>` columns, so nothing is dropped.
+
+```sh
+./inventory-workbook private/donation-inventory.csv       # → private/donation-inventory.xlsx
+./inventory-workbook INVENTORY.csv --out OTHER.xlsx
+```
+
+It prints a summary without links, such as `{ "file": "…", "rows": 24, "rows_to_check": 5, "rows_without_flags": 19, "metadata_columns": 60 }`. It's standard-library Python 3.9+, like the extension.
+
 ## Optional retailer recipes
 
 [`recipes/`](recipes/) holds read-only Browser Recipes for Adrianna Papell and Azazie product pages, packed into one importable [`recipes/catalog.json`](recipes/catalog.json). Album intake doesn't need them. See [recipes/README.md](recipes/README.md) to install and run them.
@@ -131,6 +155,7 @@ Everything is synthetic. Nothing contacts a browser, Google Photos, or a retaile
   - the enrichment contract
   - private file modes
 - `test_mcpb_bundle.py` builds the `.mcpb`, unpacks it, and runs the server from the bundle with the manifest's own command.
+- `test_workbook.py` checks the workbook: its seven Inventory columns, Check reasons, `(not confirmed)` photo labels, Metadata values against the CSV cell for cell (all text), frozen headers, filters, links, and the `inventory-workbook` command. It reads the file with its own small reader (`tests/xlsx_support.py`), and also with openpyxl when that's installed.
 - `test_desktop_units.py` covers link parsing, EXIF, image prep, label times, and how readings from several photos merge.
 - `test_album_links.py`, `test_incremental_state.py`, `test_enrichment.py`, and `test_neo_album.py` test the other modules.
 - `test_retailer_recipes.py` checks that `recipes/catalog.json` is current and that every retailer recipe only reads. With `BROWSER_RECIPES_RUNTIME` and `JSDOM_DIR` set, it also runs the recipes through Browser Recipes' validator and page code on synthetic pages. See [recipes/README.md](recipes/README.md).
