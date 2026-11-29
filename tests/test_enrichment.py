@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import unittest
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -443,6 +444,204 @@ class ProductUrlTests(unittest.TestCase):
         self.assertEqual(r["list_price"], "USD 180")
         self.assertEqual(r["fabric"], "Test Crepe")
         self.assertEqual(r["tag_color_check"], "match")
+
+
+AP = "https://www.adriannapapell.com"
+
+
+def upc(body11):
+    """A valid UPC-A from 11 invented digits."""
+    total = sum(int(d) * (3 if i % 2 == 0 else 1) for i, d in enumerate(body11))
+    return body11 + str((10 - total % 10) % 10)
+
+
+def ap_tags(style, color_name, color_code, dim="M"):
+    return [f"Style:{style}", f"Ecom Style:{style}", f"Color Name:{color_name}", f"Color:{color_code}",
+            "Division:TEST HOUSE", "Brand:TEST EVENING", "Silhouette:A-LINE", "Main Fabric Content:100% TESTFIBER",
+            f"Product ID:{style}_{color_code}_{dim}", f"Style-Color-Dim:{style}_{color_code}_{dim}", "Non-New Arrival"]
+
+
+def ap_product(web, handle, style, color_name, color_code, sizes, pid, barcodes=None, dim="M", price=24900,
+               compare=None):
+    """Serve /products/<handle>.js like Shopify's Ajax API; return the search-result entry."""
+    barcodes = barcodes or {}
+    variants = [{"id": pid * 100 + i, "title": s, "option1": s, "option2": None, "option3": None,
+                 "sku": f"{style}{color_code}{dim}{s}", "barcode": barcodes.get(s, ""), "available": s != sizes[-1],
+                 "price": price, "compare_at_price": compare} for i, s in enumerate(sizes)]
+    prod = {"id": pid, "title": f"Test Sateen Gown In {color_name.title()}", "handle": handle,
+            "vendor": "Test Label by Test House", "type": "DRESSES", "published_at": "2026-02-03T10:00:00-05:00",
+            "tags": ap_tags(style, color_name, color_code, dim), "price": price, "compare_at_price": compare,
+            "available": True, "options": [{"name": "Size", "position": 1, "values": list(sizes)}],
+            "variants": variants, "featured_image": "//cdn.example.test/ap/test.jpg",
+            "description": "<p>An invented test gown.</p><ul><li>Hidden zipper</li><li>Fully lined</li></ul>"}
+    web.page(f"{AP}/products/{handle}.js", json.dumps(prod))
+    return {"id": pid, "handle": handle, "title": prod["title"], "tags": prod["tags"], "variants": [],
+            "vendor": prod["vendor"], "url": f"/products/{handle}?_pos=1"}
+
+
+def ap_search(web, style, entries):
+    web.page(f"{AP}/search/suggest.json?" + urllib.parse.urlencode(
+        {"q": style, "resources[type]": "product", "resources[limit]": "10"}),
+        json.dumps({"resources": {"results": {"products": entries}}}))
+
+
+def ap_row(**kw):
+    base = {"inventory_number": "T-201", "style": "ADAE900001", "tagged_color": "TEA MIST", "us_size": "10",
+            "retail_id": "", "code128_value": upc("00000000010"), "tag_qr_url": "",
+            "donation_batch": "test-batch", "obs_color_code": "ZZ101", "review_note": "keep me"}
+    base.update(kw)
+    return base
+
+
+class ShopifyBrandStoreTests(unittest.TestCase):
+    """Official brand store on Shopify (Adrianna Papell's format), read through the Ajax API."""
+
+    def setUp(self):
+        self.web = FakeWeb()
+        self.gtin10 = upc("00000000010")
+        self.gtin12 = upc("00000000012")
+        self.blue = ap_product(self.web, "test-sateen-gown-in-teal-mist-adae900001", "ADAE900001", "TEAL MIST",
+                               "ZZ101", ["8", "10", "12"], 7001, {"10": self.gtin10, "12": self.gtin12})
+        self.blush = ap_product(self.web, "test-sateen-gown-in-teaberry-mist-adae900001", "ADAE900001", "TEABERRY MIST",
+                                "ZZ202", ["8", "10", "12"], 7002, {"10": upc("00000000099")})
+        self.other = ap_product(self.web, "test-gown-adae9000011", "ADAE9000011", "TEAL MIST", "ZZ101",
+                                ["10"], 7003)
+        ap_search(self.web, "ADAE900001", [self.other, self.blush, self.blue])
+
+    def test_style_prefix_search_gtin_verified_match(self):
+        r = enrich_items([ap_row()], fetcher=self.web)[0]
+        self.assertEqual(r["enrichment_status"], "matched")
+        self.assertEqual(r["enrichment_match_basis"], "official_search")
+        self.assertEqual(r["enrichment_confidence"], "verified")
+        self.assertEqual((r["brand"], r["brand_status"]), ("Test Label by Test House", "verified"))
+        self.assertEqual((r["designer"], r["designer_status"]), ("Test House", "credited"))
+        self.assertEqual(r["retailer"], "Adrianna Papell")
+        self.assertEqual(r["retailer_product_url"], f"{AP}/products/test-sateen-gown-in-teal-mist-adae900001")
+        self.assertIn(f"{AP}/products/test-sateen-gown-in-teal-mist-adae900001.js", r["retailer_source_urls"])
+        self.assertEqual((r["tag_style_check"], r["tag_color_check"], r["tag_size_check"]), ("match", "match", "offered"))
+        self.assertEqual((r["tag_gtin_check"], r["gtin"]), ("match", self.gtin10))
+        self.assertEqual((r["exact_variant_sku"], r["exact_variant_sku_status"]), ("ADAE900001ZZ101M10", "published"))
+        self.assertEqual((r["catalog_family_id"], r["catalog_variant_id"], r["catalog_color_id"]),
+                         ("ADAE900001", "7001", "ZZ101"))
+        self.assertEqual((r["catalog_color"], r["list_price"], r["price_currency"]), ("TEAL MIST", "USD 249", "USD"))
+        self.assertEqual(r["catalog_sizes_offered"], "8 10 12")
+        self.assertIn("sold out in 12", r["catalog_availability"])
+        self.assertEqual(r["silhouette"], "A-LINE")
+        self.assertEqual(r["construction_details"], "Hidden zipper; Fully lined")
+        self.assertEqual(r["catalog_image_url"], "https://cdn.example.test/ap/test.jpg")
+        self.assertIn("'ADAE' prefix", r["enrichment_note"])
+        self.assertIn("printed value kept", r["enrichment_note"])
+        # Printed values are untouched.
+        self.assertEqual((r["style"], r["tagged_color"], r["us_size"]), ("ADAE900001", "TEA MIST", "10"))
+        # A longer style number is a different style; the other color is never opened.
+        self.assertNotIn(f"{AP}/products/test-gown-adae9000011.js", self.web.requested)
+        self.assertNotIn(f"{AP}/products/test-sateen-gown-in-teaberry-mist-adae900001.js", self.web.requested)
+        # Only the printed style leaves the machine; the tag GTIN and color code are compared locally.
+        sent = " ".join(self.web.requested)
+        for secret in (self.gtin10, "ZZ101", "T-201"):
+            self.assertNotIn(secret, sent)
+
+    def test_abbreviated_color_without_code_is_ambiguous_between_two_colors(self):
+        r = enrich_items([ap_row(obs_color_code="", code128_value="")], fetcher=self.web)[0]
+        self.assertEqual(r["enrichment_status"], "ambiguous")
+        self.assertEqual((r["brand"], r["catalog_variant_id"]), ("", ""))
+
+    def test_blurred_color_code_is_not_used_as_exact(self):
+        r = enrich_items([ap_row(obs_color_code="ZZ202 (blurred)")], fetcher=self.web)[0]
+        self.assertEqual(r["enrichment_status"], "matched", "the tag GTIN still singles out the teal product")
+        self.assertEqual(r["catalog_color_id"], "ZZ101")
+
+    def test_tag_gtin_of_another_size_is_kept_as_a_conflict(self):
+        r = enrich_items([ap_row(code128_value=self.gtin12)], fetcher=self.web)[0]
+        self.assertEqual(r["enrichment_status"], "matched")
+        self.assertEqual(r["enrichment_confidence"], "probable")
+        self.assertEqual(r["tag_gtin_check"], "other_size")
+        self.assertEqual((r["exact_variant_sku"], r["exact_variant_sku_status"]), ("", "conflict"))
+        self.assertEqual((r["gtin"], r["us_size"]), (self.gtin12, "10"), "both printed values are kept")
+        self.assertIn("conflict: the tag's barcode is the store's barcode for size 12", r["enrichment_note"])
+
+    def test_unreadable_tag_barcode_takes_store_barcode_for_tag_size_with_source(self):
+        r = enrich_items([ap_row(code128_value="")], fetcher=self.web)[0]
+        self.assertEqual((r["enrichment_status"], r["enrichment_confidence"]), ("matched", "probable"))
+        self.assertEqual((r["tag_gtin_check"], r["gtin"]), ("not_on_tag", self.gtin10))
+        self.assertEqual(r["gtin_source"], "retailer barcode for the tag's size (not read from the tag)")
+
+    def test_color_code_contradiction_is_not_found(self):
+        r = enrich_items([ap_row(obs_color_code="ZZ999", code128_value="")], fetcher=self.web)[0]
+        self.assertEqual(r["enrichment_status"], "not_found")
+        self.assertIn("not in color", r["enrichment_note"])
+
+    def test_same_style_and_color_in_two_cuts_is_narrowed_by_size(self):
+        web = FakeWeb()
+        missy = ap_product(web, "gown-in-sage-adae900002", "ADAE900002", "SAGE", "ZZ303", ["8", "10"], 7101)
+        plus = ap_product(web, "gown-in-sage-adae900002-w", "ADAE900002", "SAGE", "ZZ303", ["16W", "18W"], 7102,
+                          dim="W")
+        ap_search(web, "ADAE900002", [missy, plus])
+        r = enrich_items([ap_row(style="ADAE900002", tagged_color="SAGE", us_size="18W", obs_color_code="ZZ303",
+                                 code128_value="")], fetcher=web)[0]
+        self.assertEqual((r["enrichment_status"], r["catalog_variant_id"]), ("matched", "7102"))
+        self.assertIn("only one offers the tag size", r["enrichment_note"])
+
+    def test_truncated_color_name(self):
+        web = FakeWeb()
+        e = ap_product(web, "gown-adae900003", "ADAE900003", "MIDNIGHT SKY", "ZZ404", ["6"], 7201)
+        ap_search(web, "ADAE900003", [e])
+        r = enrich_items([ap_row(style="ADAE900003", tagged_color="MIDNIGHTSK", us_size="6", obs_color_code="",
+                                 code128_value="")], fetcher=web)[0]
+        self.assertEqual((r["enrichment_status"], r["tag_color_check"]), ("matched", "match"))
+
+    def test_store_bot_check_is_an_error_not_a_miss(self):
+        web = FakeWeb()
+        web.page(f"{AP}/search/suggest.json?" + urllib.parse.urlencode(
+            {"q": "ADAE900001", "resources[type]": "product", "resources[limit]": "10"}),
+            "<html><h1>Verifying your connection...</h1></html>", status=403)
+        r = enrich_items([ap_row()], fetcher=web)[0]
+        self.assertEqual(r["enrichment_status"], "error")
+        self.assertIn("browser check", r["enrichment_note"])
+
+    def test_refused_product_endpoint_falls_back_to_search_data_and_stops_asking(self):
+        web = FakeWeb()
+        blue = ap_product(web, "gown-in-teal-mist-adae900001", "ADAE900001", "TEAL MIST", "ZZ101", ["10"], 7001,
+                          {"10": upc("00000000010")})
+        blue.update(price="249.00", compare_at_price_max="0.00", available=True,
+                    featured_image={"url": "//cdn.example.test/ap/s.jpg"},
+                    body="<body><ul><li>Hidden zipper</li></ul></body>")
+        sage = ap_product(web, "gown-in-sage-adae900004", "ADAE900004", "SAGE", "ZZ303", ["8"], 7301)
+        for h in ("gown-in-teal-mist-adae900001", "gown-in-sage-adae900004"):
+            web.routes[f"{AP}/products/{h}.js"] = Response(f"{AP}/products/{h}.js", 403, {"cf-mitigated": "challenge"},
+                                                           "<html>Verifying your connection...</html>")
+        ap_search(web, "ADAE900001", [blue])
+        ap_search(web, "ADAE900004", [sage])
+        out = enrich_items([ap_row(), ap_row(inventory_number="T-202", style="ADAE900004", tagged_color="SAGE",
+                                             obs_color_code="ZZ303", code128_value="")], fetcher=web, max_workers=1)
+        r = out[0]
+        self.assertEqual((r["enrichment_status"], r["enrichment_confidence"]), ("matched", "probable"))
+        self.assertEqual((r["brand"], r["brand_status"]), ("Test Label by Test House", "probable"))
+        self.assertEqual((r["catalog_family_id"], r["catalog_color_id"], r["list_price"]), ("ADAE900001", "ZZ101", "USD 249"))
+        self.assertEqual((r["tag_size_check"], r["tag_gtin_check"]), ("not_checked", "not_checked"))
+        self.assertEqual(r["gtin"], upc("00000000010"), "the tag's own GTIN is kept")
+        self.assertEqual(r["exact_variant_sku"], "")
+        self.assertEqual(r["retailer_product_url"], f"{AP}/products/gown-in-teal-mist-adae900001")
+        self.assertIn("/search/suggest.json?", r["retailer_source_urls"])
+        self.assertNotIn("/products/", r["retailer_source_urls"], "a refused URL is not a source")
+        self.assertIn("browser check", r["enrichment_note"])
+        self.assertIn("sizes and barcodes not read", r["enrichment_note"])
+        # The refused product endpoint isn't asked again; search, which still answers, is.
+        self.assertEqual((out[1]["enrichment_status"], out[1]["catalog_color_id"]), ("matched", "ZZ303"))
+        self.assertIn("not asked again", out[1]["enrichment_note"])
+        self.assertEqual(sum(u.endswith(".js") for u in web.requested), 1)
+        self.assertEqual(sum("/search/suggest.json" in u for u in web.requested), 2)
+
+    def test_abbreviations_are_only_for_brands_that_print_them(self):
+        self.assertTrue(enrichment._color_abbrev("grn_multi", "green_multi"))
+        self.assertTrue(enrichment._color_abbrev("seafoammis", "seafoam_mist"))
+        self.assertFalse(enrichment._color_abbrev("grn_multi", "gold_multi"))
+        self.assertFalse(enrichment._color_abbrev("rose", "rosewood_mist"))
+        web = FakeWeb()
+        url = serve_product(web)  # Azazie: tags print full color names
+        web.redirect("https://sl.azazie.com/ab01", url)
+        r = enrich_items([row(tagged_color="MOS MIST", tag_qr_url="https://sl.azazie.com/ab01")], fetcher=web)[0]
+        self.assertEqual((r["enrichment_status"], r["tag_color_check"]), ("conflict", "mismatch"))
 
 
 class SafetyTests(unittest.TestCase):

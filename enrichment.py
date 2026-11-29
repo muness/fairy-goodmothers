@@ -14,15 +14,22 @@ Rules this module follows:
   in the input is left alone.
 * A catalog product is attached to a row only through that row's own
   evidence: its tag QR link, a product_url supplied for the row, or an
-  official-site search for its printed style when the row's own barcode has
-  the retailer's code format. A product whose style or color contradicts
-  the tag is never attached. It is reported as a conflict instead.
-  Evidence from other rows in the batch is reported as context only.
+  official-site search for its printed style when the row's own barcode or
+  printed style number has that retailer's format (Azazie 'AZ' unit codes;
+  Adrianna Papell 'ADAE' style numbers, searched on the brand's official
+  Shopify store). A product whose style or color contradicts the tag is
+  never attached. It is reported as a conflict instead. Where the store
+  publishes size-level barcodes, the tag's GTIN is checked against the
+  tagged size: a match verifies the row; a barcode of another size is
+  kept as a noted conflict. Evidence from other rows in the batch is
+  reported as context only.
+* A site that throttles us or asks for a browser check is not asked at that
+  endpoint again in the same batch. Nothing tries to get past such a check.
 * Only public retailer URLs are fetched, over HTTPS, with bounded time,
   size, request count and redirects. Photo-hosting links are refused.
   Nothing from the row except the tag's own link, a supplied product link,
-  or the printed style name is sent over the network. Inventory numbers and
-  tag codes are compared with fetched pages locally.
+  or the printed style name is sent over the network. Inventory numbers,
+  tag codes, GTINs and color codes are compared with fetched pages locally.
 * Page JavaScript is never executed. Azazie's server-rendered state is
   read by a small parser for JavaScript literals.
 * Nothing is written to stdout. Per-row problems are reported in
@@ -81,6 +88,7 @@ COLUMNS = [
     "exact_variant_sku_status",
     "gtin",
     "gtin_source",
+    "tag_gtin_check",             # match | other_size | not_on_page | not_published | not_on_tag | not_checked
     "tag_barcode_type",
     "tag_codes_on_retailer_page",
     "identifier_note",
@@ -167,9 +175,11 @@ class HttpFetcher:
     def __call__(self, url, timeout=None):
         host = urllib.parse.urlsplit(url).hostname or ""
         _require_public_dns(host)
+        path = urllib.parse.urlsplit(url).path
+        json_api = path.endswith((".js", ".json"))
         req = urllib.request.Request(url, headers={
             "User-Agent": USER_AGENT,
-            "Accept": "text/html,application/xhtml+xml",
+            "Accept": "application/json" if json_api else "text/html,application/xhtml+xml",
             "Accept-Language": "en-US,en;q=0.8",
         })
         try:
@@ -252,8 +262,17 @@ class _Session:
         self.requests = 0
         self._lock = threading.Lock()
         self._cache = {}
+        # (host, first path segment) -> why. A site that challenged or throttled one of
+        # its endpoints is not asked there again in this batch.
+        self._refused = {}
 
     def get(self, url):
+        parts = urllib.parse.urlsplit(url)
+        area = ((parts.hostname or "").lower(), parts.path.strip("/").split("/")[0])
+        with self._lock:
+            why = self._refused.get(area)
+        if why:
+            raise FetchError(f"{why} (not asked again in this batch)")
         with self._lock:
             entry = self._cache.get(url)
             if entry is None:
@@ -279,6 +298,9 @@ class _Session:
                 entry["value"] = self.fetcher(url, timeout=min(REQUEST_TIMEOUT, remaining))
             except TypeError:
                 entry["value"] = self.fetcher(url)
+            if _refusal(entry["value"]):
+                with self._lock:
+                    self._refused.setdefault(area, _http_problem(entry["value"]))
             return entry["value"]
         except (FetchError, BudgetExceeded) as e:
             entry["error"] = e
@@ -652,6 +674,9 @@ def _blank_product():
         "availability": "", "on_sale_date": "",
         "attributes": [],        # [(label, value)]
         "bullets": [], "padding": "", "model": "", "size_chart": {}, "image": "",
+        "color_code": "",        # the retailer's color code, when it publishes one
+        "color_abbreviations": False,  # the brand's tags print shortened color names
+        "variants": [],          # size level: [{"id", "size", "sku", "barcode", "available"}]
         "notes": [],
     }
 
@@ -890,7 +915,232 @@ class AzazieAdapter(GenericAdapter):
         return out
 
 
-ADAPTERS = [AzazieAdapter()]
+def _shopify_tags(tags):
+    """Shopify product tags of the form 'Key:Value' -> {key: value} (first value wins)."""
+    if isinstance(tags, str):
+        tags = [t.strip() for t in tags.split(",")]
+    out = {}
+    for t in tags or []:
+        if isinstance(t, str) and ":" in t:
+            k, v = t.split(":", 1)
+            out.setdefault(k.strip().lower(), v.strip())
+    return out
+
+
+def _cents(value):
+    """Shopify Ajax prices are integer cents; return a plain decimal string."""
+    if value in (None, ""):
+        return ""
+    try:
+        return f"{int(value) / 100:.2f}"
+    except (TypeError, ValueError):
+        return _s(value)
+
+
+class ShopifyAdapter(GenericAdapter):
+    """A brand's official Shopify store, read through Shopify's public Ajax API.
+
+    Search: ``/search/suggest.json?q=<printed style>`` (predictive search).
+    Product: ``/products/<handle>.js`` (product, options, and size variants with
+    SKU and barcode). Both are JSON; no page JavaScript is run. Subclasses say
+    which product tags carry the style number, color name and color code.
+    """
+
+    name = ""
+    can_search = True
+    sites = ()
+    primary = ""
+    currency = ""                  # the storefront's price currency
+    style_prefixes = ()            # (prefix, label): printed style formats that point here
+    tag_keys = {}                  # field -> (tag key, ...), lowercase
+    attribute_tags = ()            # (label, tag key)
+    abbreviated_tag_colors = False  # the brand's tags print shortened color names
+
+    def owns(self, host):
+        return _site(host) in self.sites
+
+    def allow_host(self, host, start_host):
+        return self.owns(host)
+
+    def search_url(self, style):
+        return f"{self.primary}/search/suggest.json?" + urllib.parse.urlencode(
+            {"q": style, "resources[type]": "product", "resources[limit]": "10"})
+
+    @staticmethod
+    def handle_from_url(url):
+        m = re.search(r"/products/([^/?#.]+)", urllib.parse.urlsplit(url).path)
+        return m.group(1) if m else ""
+
+    def page_url(self, url):
+        handle = self.handle_from_url(url)
+        return f"{self.primary}/products/{handle}" if handle else url
+
+    def fetch_url(self, url):
+        """The Ajax JSON for a product page URL (any storefront URL form)."""
+        handle = self.handle_from_url(url)
+        return f"{self.primary}/products/{handle}.js" if handle else url
+
+    @staticmethod
+    def ids_from_url(url):
+        return (ShopifyAdapter.handle_from_url(url), "")
+
+    def _tag(self, tags, field):
+        for k in self.tag_keys.get(field, ()):
+            if tags.get(k):
+                return tags[k]
+        return ""
+
+    def parse_search(self, resp):
+        """Return [{family_id, name, url, style, color, color_code}] from predictive search JSON."""
+        try:
+            data = json.loads(resp.body)
+        except ValueError:
+            return []
+        prods = (((data.get("resources") or {}).get("results") or {}).get("products") or []) \
+            if isinstance(data, dict) else []
+        out = []
+        for e in prods:
+            if not isinstance(e, dict) or not e.get("handle"):
+                continue
+            tags = _shopify_tags(e.get("tags"))
+            out.append({"family_id": _s(e.get("id")), "name": _s(e.get("title")),
+                        "url": f"{self.primary}/products/{e['handle']}",
+                        "style": self._tag(tags, "style"), "color": self._tag(tags, "color_name"),
+                        "color_code": self._tag(tags, "color_code"), "raw": e})
+        return out
+
+    def product_from_search(self, hit, search_url):
+        """Product-level data from the store's own predictive-search result, for when
+        the product endpoint refuses us. No sizes or barcodes: those stay unchecked."""
+        e = hit["raw"]
+        body = json.dumps(dict(e, variants=[], description=e.get("body") or ""))
+        p = self.parse_product(Response(self.fetch_url(hit["url"]), 200, {}, body))
+        p["url"] = hit["url"]
+        p["variants"], p["sizes"], p["gtins"] = [], [], []
+        p["barcodes_unread"] = True
+        # Search results give prices as decimal strings, not cents.
+        price, compare = _s(e.get("price")), _s(e.get("compare_at_price_max"))
+        try:
+            on_sale = bool(compare) and float(compare) > float(price)
+        except ValueError:
+            on_sale = False
+        p["list_price"], p["current_price"] = (compare, price) if on_sale else (price, "")
+        img = e.get("featured_image") or e.get("image") or ""
+        img = _s(img.get("url") if isinstance(img, dict) else img)
+        p["image"] = "https:" + img if img.startswith("//") else img
+        p["availability"] = "available" if e.get("available") else "sold out"
+        p["on_sale_date"] = ""
+        p["notes"] = [f"product-level data from {self.name}'s own search result ({search_url}); "
+                      "sizes and barcodes not read"]
+        return p
+
+    def parse_product(self, resp):
+        p = _blank_product()
+        p["retailer"], p["url"] = self.name, self.page_url(resp.url)
+        p["storefront"] = (urllib.parse.urlsplit(resp.url).hostname or "").replace("www.", "")
+        p["color_abbreviations"] = self.abbreviated_tag_colors
+        try:
+            d = json.loads(resp.body) if resp.status == 200 else None
+        except ValueError:
+            d = None
+        if not isinstance(d, dict) or not d.get("id"):
+            p["notes"].append(f"{p['storefront']} returns 'page not found' for this product"
+                              if resp.status in (404, 410) else f"{p['storefront']} returned no product data")
+            return p
+        p["page"], p["page_ok"] = resp.body, True
+        tags = _shopify_tags(d.get("tags"))
+        p["brand"] = _s(d.get("vendor"))
+        if not p["brand"]:
+            p["notes"].append("store names no vendor for this product")
+        credit = self._tag(tags, "designer")
+        if credit.isupper():
+            credit = credit.title()
+        p["designer"] = credit if credit and _norm(credit) != _norm(p["brand"]) else ""
+        p["designer_checked"] = True
+        p["name"] = _s(d.get("title"))
+        p["style_name"] = self._tag(tags, "style")
+        p["family_id"] = p["style_name"]
+        p["variant_id"] = _s(d.get("id"))
+        p["family_sku"] = self._tag(tags, "family_sku")
+        p["feed_item_id"] = self._tag(tags, "item_id")
+        p["color_code"] = self._tag(tags, "color_code")
+        p["color_id"] = p["color_code"]
+        p["category"] = self._tag(tags, "category") or _s(d.get("type"))
+        # Options: list of names (older Ajax) or of {name, position, values}.
+        names = [_s(o.get("name") if isinstance(o, dict) else o).lower() for o in d.get("options") or []]
+        size_i = next((i for i, n in enumerate(names) if "size" in n), None)
+        color_i = next((i for i, n in enumerate(names) if n in ("color", "colour")), None)
+        variants = [v for v in d.get("variants") or [] if isinstance(v, dict)]
+        color_opt = _s(variants[0].get(f"option{color_i + 1}")) if variants and color_i is not None else ""
+        p["color_name"] = self._tag(tags, "color_name") or color_opt
+        p["color_key"] = _norm(p["color_name"])
+        for v in variants:
+            size = _s(v.get(f"option{size_i + 1}")) if size_i is not None else ""
+            barcode = re.sub(r"\D", "", _s(v.get("barcode")))
+            p["variants"].append({"id": _s(v.get("id")), "size": size, "sku": _s(v.get("sku")),
+                                  "barcode": barcode, "available": v.get("available")})
+            if size and size not in p["sizes"]:
+                p["sizes"].append(size)
+            if _gtin_valid(barcode) and barcode not in p["gtins"]:
+                p["gtins"].append(barcode)
+        price, compare = _cents(d.get("price")), _cents(d.get("compare_at_price"))
+        if compare and price and float(compare) > float(price):
+            p["list_price"], p["current_price"] = compare, price
+        else:
+            p["list_price"] = price
+        p["currency"] = self.currency
+        avail = ["available" if d.get("available") else "sold out"]
+        sold = [x["size"] for x in p["variants"] if x["available"] is False and x["size"]]
+        if d.get("available") and sold:
+            avail.append("sold out in " + " ".join(sold))
+        p["availability"] = "; ".join(avail)
+        pub = _s(d.get("published_at"))
+        if re.match(r"\d{4}-\d{2}-\d{2}", pub):
+            p["on_sale_date"] = pub[:10]
+        for label, key in self.attribute_tags:
+            if tags.get(key):
+                p["attributes"].append((label, tags[key]))
+        desc = d.get("description") or ""
+        p["bullets"] = [b for b in (_strip_tags(x) for x in re.findall(r"<li\b[^>]*>(.*?)</li>", desc, re.S | re.I)) if b]
+        img = _s(d.get("featured_image"))
+        p["image"] = "https:" + img if img.startswith("//") else img
+        p["notes"].append(f"read from {self.name}'s official store product data (Shopify Ajax API)")
+        return p
+
+
+class AdriannaPapellAdapter(ShopifyAdapter):
+    """adriannapapell.com: the brand's official Shopify store.
+
+    Each store product is one style in one color; its variants are sizes, each
+    with its own SKU and barcode. Product tags carry the style number printed
+    on the hang tag ('Style:ADAE000000'), the color code ('Color:ZZ000') and
+    the full color name ('Color Name:SEA GREEN'). Hang tags shorten color
+    names ('SEA GRN') or cut them at a fixed width ('SEAFOAMMIS').
+    """
+
+    name = "Adrianna Papell"
+    sites = ("adriannapapell.com",)
+    primary = "https://www.adriannapapell.com"
+    currency = "USD"
+    style_prefixes = (("ADAE", "'ADAE' prefix, Adrianna Papell style-number format"),)
+    tag_keys = {
+        "style": ("style", "ecom style"),
+        "color_name": ("color name",),
+        "color_code": ("color",),
+        "designer": ("division",),
+        "family_sku": ("style-color-dim",),
+        "item_id": ("product id",),
+        "category": ("product category",),
+    }
+    attribute_tags = (
+        ("Silhouette", "silhouette"), ("Sleeves", "sleeve type"), ("Fabric", "main fabric content"),
+        ("Fabric type", "fabric classification"), ("Occasion", "occasion"), ("Label", "brand"),
+        ("Season", "style season description"), ("Retail price tag", "retail price"),
+    )
+    abbreviated_tag_colors = True
+
+
+ADAPTERS = [AzazieAdapter(), AdriannaPapellAdapter()]
 _GENERIC = GenericAdapter()
 
 
@@ -917,15 +1167,88 @@ def _style_check(row_style, p):
     return "match" if name == want or name.startswith(want + "_") or ("_" + want + "_") in ("_" + name + "_") else "mismatch"
 
 
-def _color_check(row_color, p):
-    if not row_color.strip():
+def _clean_code(value):
+    """A printed code usable for an exact comparison: one plain token, no reader qualifiers."""
+    v = (value or "").strip()
+    return v.upper() if re.fullmatch(r"[A-Za-z0-9-]{3,}", v) else ""
+
+
+def _color_abbrev(tag, full):
+    """Does a shortened tag color ('TEA MIST', 'SEA GRN', 'SEAFOAMMIS') stand for ``full``?
+
+    Word by word, each tag word must be a prefix of the catalog word or its
+    letters in order starting with the same letter (GRN -> GREEN). A tag with
+    one fewer word may be the catalog name cut at a fixed width
+    ('SEAFOAMMIS' for 'Seafoam Mist'). Both arguments are _norm() forms.
+    """
+    tw, fw = tag.split("_"), full.split("_")
+    if not tag or not full:
+        return False
+    if len(tw) == len(fw):
+        def word_ok(t, f):
+            if f.startswith(t):
+                return True
+            it = iter(f)
+            return len(t) >= 3 and t[0] == f[0] and all(c in it for c in t)
+        return all(word_ok(t, f) for t, f in zip(tw, fw))
+    compact = tag.replace("_", "")
+    return len(compact) >= 8 and full.replace("_", "").startswith(compact)
+
+
+def _color_check(row_color, p, row_code=""):
+    if not row_color.strip() and not _clean_code(row_code):
         return "not_on_tag"
     if not p["page_ok"]:
         return "not_checked"
+    code = _clean_code(row_code)
+    if code and p.get("color_code"):
+        # The color code printed on the tag is exact; it decides.
+        return "match" if code == p["color_code"].strip().upper() else "mismatch"
+    if not row_color.strip():
+        return "not_checked"
     want = _norm(row_color)
     if p["color_key"] or p["color_name"]:
-        return "match" if want in (p["color_key"], _norm(p["color_name"])) else "mismatch"
+        names = [n for n in (p["color_key"], _norm(p["color_name"])) if n]
+        if want in names:
+            return "match"
+        if p.get("color_abbreviations") and any(_color_abbrev(want, n) for n in names):
+            return "match"
+        return "mismatch"
     return "match" if ("_" + want + "_") in ("_" + _norm(p["name"]) + "_") else "not_checked"
+
+
+def _tag_gtin(row):
+    v = re.sub(r"\s", "", row.get("code128_value", ""))
+    return v if v.isdigit() and _gtin_valid(v) else ""
+
+
+def _gtin_check(row, p):
+    """Compare the tag's GTIN with the product's barcodes.
+
+    Returns (check, variant): check is match | other_size | not_on_page |
+    not_published | not_on_tag | not_checked; variant is the store's size
+    variant carrying the tag's GTIN, if any."""
+    tag = _tag_gtin(row)
+    if not tag:
+        return "not_on_tag", None
+    if p is None or not p["page_ok"] or p.get("barcodes_unread"):
+        return "not_checked", None
+    key = tag.lstrip("0")
+    for v in p["variants"]:
+        if v["barcode"] and v["barcode"].lstrip("0") == key:
+            if not row["us_size"].strip() or not v["size"] or _size_key(v["size"]) == _size_key(row["us_size"]):
+                return "match", v
+            return "other_size", v
+    if not p["gtins"]:
+        return "not_published", None
+    return ("match" if key in {g.lstrip("0") for g in p["gtins"]} else "not_on_page"), None
+
+
+def _size_variant(row, p):
+    if not row["us_size"].strip():
+        return None
+    hits = [v for v in p["variants"] if v["size"] and _size_key(v["size"]) == _size_key(row["us_size"])]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _size_check(row_size, p):
@@ -973,17 +1296,38 @@ class _Outcome:
         self.style_check = "not_checked"
         self.color_check = "not_checked"
         self.size_check = "not_checked"
+        self.gtin_check = "not_checked"
+        self.gtin_variant = None
         self.slug_ids = ("", "")
+
+
+def _refusal(resp):
+    """Did the site throttle us or ask for a browser check? Then stop asking it."""
+    if resp.status == 429:
+        return True
+    return resp.status in (403, 503) and (resp.headers.get("cf-mitigated") == "challenge" or bool(
+        re.search(r"verif(y|ying) your connection|captcha|challenge", resp.body or "", re.I)))
+
+
+def _http_problem(resp):
+    host = urllib.parse.urlsplit(resp.url).hostname
+    if resp.status == 429:
+        return f"HTTP 429 from {host}: the store asked to slow down; try again in a few minutes"
+    if _refusal(resp):
+        return f"HTTP {resp.status} from {host}: the store asked for a browser check, which this lookup can't pass"
+    return f"HTTP {resp.status} from {host}"
 
 
 def _fetch_product(session, adapter, url, start_host):
     """Fetch a product page, falling back to other storefronts if the first says 'not found'."""
+    if hasattr(adapter, "fetch_url"):
+        url = adapter.fetch_url(url)
     resp, chain = session.follow(url, lambda h: adapter.allow_host(h, start_host))
     owner = _adapter_for_host(urllib.parse.urlsplit(resp.url).hostname or "")
     if owner is not None and owner is not adapter:
         adapter = owner
     if resp.status not in (200, 404, 410):
-        raise FetchError(f"HTTP {resp.status} from {urllib.parse.urlsplit(resp.url).hostname}")
+        raise FetchError(_http_problem(resp))
     p = adapter.parse_product(resp)
     sources = list(chain)
     if not p["page_ok"] and getattr(adapter, "fallback_storefronts", ()):
@@ -1010,8 +1354,18 @@ def _fetch_product(session, adapter, url, start_host):
 
 def _check(out, p, row):
     out.style_check = _style_check(row["style"], p)
-    out.color_check = _color_check(row["tagged_color"], p)
+    out.color_check = _color_check(row["tagged_color"], p, row["color_code"])
     out.size_check = _size_check(row["us_size"], p)
+    out.gtin_check, out.gtin_variant = _gtin_check(row, p)
+
+
+def _gtin_upgrade(out):
+    """A tag GTIN that is the store's barcode for the tagged size of a matching
+    style and color verifies the match, whatever led to the product."""
+    if out.status == "matched" and out.gtin_check == "match" and out.gtin_variant is not None \
+            and out.style_check == "match" and out.color_check == "match":
+        out.confidence = "verified"
+        out.notes.append("the tag's barcode is the store's barcode for this style, color and size")
 
 
 def _resolve_link(session, row, url, basis):
@@ -1080,6 +1434,7 @@ def _resolve_link(session, row, url, basis):
         if out.style_check != "match":
             out.status = "not_found"
             out.notes.append("supplied product URL could not be checked against a printed style; not attached")
+    _gtin_upgrade(out)
     return out
 
 
@@ -1094,35 +1449,74 @@ def _search(session, adapter, row):
     except (FetchError, BudgetExceeded) as e:
         out.status, out.notes = "error", [f"official search: {e}"]
         return out
-    out.sources = chain
-    hits = adapter.parse_search(resp) if resp.status == 200 else []
+    search_src = chain[-1]
+    out.sources = list(chain)
+    if resp.status != 200:
+        out.status, out.notes = "error", [f"official search: {_http_problem(resp)}"]
+        return out
+    hits = adapter.parse_search(resp)
     want = _norm(style)
     families = {}
     for h in hits:
-        nm = _norm(h["name"]) or _norm(adapter.ids_from_url(h["url"])[0])
-        if nm == want or nm.startswith(want + "_"):
+        if h.get("style"):
+            # The store publishes the exact style number: no prefix matching.
+            ok = _norm(h["style"]) == want
+        else:
+            nm = _norm(h["name"]) or _norm(adapter.ids_from_url(h["url"])[0])
+            ok = nm == want or nm.startswith(want + "_")
+        if ok:
             families.setdefault(h["family_id"] or h["url"], h)
     if not families:
         out.status = "not_found"
         out.notes.append(f"official search found no {adapter.name} style named {style!r}")
         return out
+    candidates = list(families.values())
+    if color and all(h.get("color") for h in candidates):
+        # Stores that list one color per product name it in the search result:
+        # open only the products whose color can be the tagged one.
+        probe = dict(_blank_product(), page_ok=True, color_abbreviations=getattr(adapter, "abbreviated_tag_colors", False))
+        candidates = [h for h in candidates if _color_check(color, dict(
+            probe, color_name=h["color"], color_key=_norm(h["color"]), color_code=h.get("color_code", "")),
+            row["color_code"]) == "match"]
+        if not candidates:
+            out.status = "not_found"
+            out.notes.append(f"{adapter.name} style {style!r} found, but not in color {color!r}; not attached")
+            return out
+    families = {h["family_id"] or h["url"]: h for h in candidates}
     matches = []
-    for h in list(families.values())[:MAX_SEARCH_FAMILIES]:
+    for h in candidates[:MAX_SEARCH_FAMILIES]:
         try:
             p, src, _ = _fetch_product(session, adapter, h["url"], urllib.parse.urlsplit(h["url"]).hostname)
-        except (FetchError, BudgetExceeded) as e:
+        except FetchError as e:
+            if not (hasattr(adapter, "product_from_search") and h.get("raw")):
+                out.notes.append(f"search hit could not be read: {e}")
+                continue
+            p, src = adapter.product_from_search(h, search_src), []
+            p["notes"].insert(0, f"product data could not be read: {e}")
+        except BudgetExceeded as e:
             out.notes.append(f"search hit could not be read: {e}")
             continue
         out.sources.extend(src)
         if not p["page_ok"] or _style_check(style, p) != "match":
             continue
         v = _variant_for_color(p, color) if color else None
-        if color and not v and _color_check(color, p) == "match":
+        if color and not v and _color_check(color, p, row["color_code"]) == "match":
             v = {"name": p["color_name"], "variant_id": p["variant_id"]}
         matches.append((p, v))
     if len(families) > MAX_SEARCH_FAMILIES:
         out.notes.append(f"{len(families)} families named {style!r}; only {MAX_SEARCH_FAMILIES} checked")
     with_color = [(p, v) for p, v in matches if v]
+    if len(with_color) > 1:
+        # Same style and color in more than one product (e.g. missy and plus cuts):
+        # the tag's own GTIN, then its printed size, may single one out.
+        by_gtin = [(p, v) for p, v in with_color if _gtin_check(row, p)[0] == "match"]
+        by_size = [(p, v) for p, v in with_color if _size_check(row["us_size"], p) == "offered"]
+        if len(by_gtin) == 1:
+            with_color = by_gtin
+            out.notes.append("several products share the style and color; the tag's barcode picks one")
+        elif not by_gtin and len(by_size) == 1:
+            with_color = by_size
+            out.notes.append("several products share the style and color; only one offers the tag size")
     if not color:
         out.status = "ambiguous" if matches else "not_found"
         out.notes.append("no printed color on the tag, so a color variant cannot be chosen; not attached")
@@ -1161,6 +1555,7 @@ def _search(session, adapter, row):
         return out
     out.status, out.confidence = "matched", "probable"
     out.notes.append(f"matched by printed style and color via {adapter.name} site search; the tag's own link was not used")
+    _gtin_upgrade(out)
     return out
 
 
@@ -1176,6 +1571,10 @@ def _search_adapter(row):
         for prefix, label in a.code_prefixes:
             if code.startswith(prefix) and len(code) > len(prefix) + 3:
                 return a, f"the row's own barcode has the {label}"
+        style = (row.get("style") or "").strip().upper()
+        for prefix, label in getattr(a, "style_prefixes", ()):
+            if style.startswith(prefix) and len(style) > len(prefix) + 3:
+                return a, f"the row's own printed style has the {label}"
     return None, ""
 
 
@@ -1244,6 +1643,7 @@ def _row_fields(row, out, fetched_at):
     f["designer_status"] = "not_checked"
     f["brand_status"] = "not_observed"
     f["exact_variant_sku_status"] = "not_checked"
+    f["tag_gtin_check"] = "not_on_tag" if not _tag_gtin(row) else "not_checked"
     p = out.product
     notes = list(out.notes)
 
@@ -1281,7 +1681,28 @@ def _row_fields(row, out, fetched_at):
         f["catalog_feed_item_id"] = p["feed_item_id"]
         f["exact_variant_sku"] = p["variant_sku"]
         f["exact_variant_sku_status"] = "published" if p["variant_sku"] else "not_published"
-        if p["gtins"]:
+        f["tag_gtin_check"] = out.gtin_check
+        size_v = _size_variant(row, p) if p["variants"] else None
+        if p["variants"]:
+            if out.gtin_check == "other_size":
+                # Two printed values disagree; keep both and leave the size-level fields empty.
+                notes.append(f"conflict: the tag's barcode is the store's barcode for size {out.gtin_variant['size']}, "
+                             f"but the tag's US size reads {row['us_size']}; size-level fields not filled")
+                f["exact_variant_sku_status"] = "conflict"
+            elif out.gtin_check == "match" and out.gtin_variant is not None:
+                f["exact_variant_sku"] = out.gtin_variant["sku"]
+                f["exact_variant_sku_status"] = "published" if out.gtin_variant["sku"] else "not_published"
+            elif size_v is not None:
+                f["exact_variant_sku"] = size_v["sku"]
+                f["exact_variant_sku_status"] = "published" if size_v["sku"] else "not_published"
+            elif not row["us_size"].strip():
+                f["exact_variant_sku_status"] = "not_checked"
+        if out.gtin_check == "not_on_page":
+            notes.append("tag GTIN differs from the barcodes the store publishes for this product")
+        if p["variants"]:
+            if not tag_gtin and size_v is not None and _gtin_valid(size_v["barcode"]):
+                f["gtin"], f["gtin_source"] = size_v["barcode"], "retailer barcode for the tag's size (not read from the tag)"
+        elif p["gtins"]:
             if tag_gtin and tag_gtin.lstrip("0") not in {g.lstrip("0") for g in p["gtins"]}:
                 notes.append("tag GTIN differs from the GTIN(s) on the retailer page")
             elif not tag_gtin and len(p["gtins"]) == 1:
@@ -1317,6 +1738,10 @@ def _row_fields(row, out, fetched_at):
             if out.basis == "tag_qr" and out.confidence == "verified":
                 f["brand_status"] = "verified"
                 f["brand_basis"] = "the tag's own QR opens this product page, and its style and color match the tag"
+            elif out.confidence == "verified":
+                f["brand_status"] = "verified"
+                f["brand_basis"] = ("the tag's barcode is the store's barcode for this product in the tagged size, "
+                                    "and its style and color match the tag")
             else:
                 f["brand_status"] = "probable"
                 f["brand_basis"] = {
@@ -1332,7 +1757,9 @@ def _row_fields(row, out, fetched_at):
             ids.append("catalog_family_id is one product across all colors")
         if f["catalog_variant_id"]:
             ids.append("catalog_variant_id is one color of it")
-        if not p["variant_sku"]:
+        if f["exact_variant_sku"]:
+            ids.append("exact_variant_sku is the tag size's SKU")
+        elif not p["variant_sku"]:
             ids.append("no size-level SKU is published")
         if row["retail_id"].strip() or row["code128_value"].strip():
             ids.append("retail_id and code128_value are unit-level tag codes")
@@ -1345,6 +1772,13 @@ def _row_fields(row, out, fetched_at):
         f["tag_codes_on_retailer_page"] = "; ".join(codes) + (" (checked locally)" if codes else "")
         if out.size_check == "not_offered":
             notes.append(f"tag size {row['us_size']} is not in the retailer's size list")
+        if out.color_check == "match" and row["tagged_color"].strip() and p["color_name"] \
+                and _norm(row["tagged_color"]) not in (_norm(p["color_name"]), p["color_key"]):
+            how = (f"color code {_clean_code(row['color_code'])} matches"
+                   if _clean_code(row["color_code"]) and p.get("color_code") else "read as an abbreviation")
+            notes.append(f"tag color {row['tagged_color']!r} is the store's {p['color_name']!r} ({how}); printed value kept")
+        elif out.color_check == "match" and _clean_code(row["color_code"]) and p.get("color_code"):
+            notes.append(f"color code {_clean_code(row['color_code'])} matches")
     f["enrichment_note"] = "; ".join(dict.fromkeys(n for n in notes if n))
     return f
 
@@ -1377,6 +1811,8 @@ def _row_view(item):
     v = {k: _s(item.get(k)) for k in ("inventory_number", "style", "tagged_color", "us_size", "retail_id",
                                       "code128_value", "tag_qr_url", "product_url", "donation_batch")}
     v["retailer_hint"] = _s(item.get("retailer_hint") or item.get("retailer_lookup"))
+    # The tag's printed color code, as the Desktop extension saves it (obs_color_code). Compared locally only.
+    v["color_code"] = _s(item.get("color_code") or item.get("obs_color_code"))
     return v
 
 
