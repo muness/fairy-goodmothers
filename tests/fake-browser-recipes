@@ -1,12 +1,23 @@
 #!/usr/bin/env python3
 """Stand-in for the `browser-recipes` CLI, driven by a synthetic fixture.
 
-Mimics the bridge contract album-links relies on: JSON result on stdout with
+Mimics the bridge contract the tools rely on: JSON result on stdout with
 exit 0, or {"error": {...}} on stdout with exit 1.
+
+Commands: tabs, catalog, run (recipes list-shared-album-photos and
+fetch-shared-album-photo). Every call is appended to FAKE_BRIDGE_LOG.
+FAKE_BRIDGE_FAIL_ONCE="ID1,ID2" makes the first fetch of those photo IDs fail
+(the failure is remembered in FAKE_BRIDGE_LOG's directory); FAKE_BRIDGE_FETCH_FAIL
+makes every fetch of those IDs fail.
 """
+import base64
 import json
 import os
 import sys
+from urllib.parse import urlparse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mcp_support import TINY_JPEG  # noqa: E402
 
 fixture = json.load(open(os.environ["FAKE_BRIDGE_FIXTURE"], encoding="utf-8"))
 command, args = sys.argv[1], json.loads(sys.argv[2])
@@ -15,12 +26,43 @@ if log:
     with open(log, "a", encoding="utf-8") as handle:
         handle.write(json.dumps({"command": command, "args": args}) + "\n")
 
+
+def fetch(args):
+    link = (args.get("inputs") or {}).get("photo-url", "")
+    parts = [p for p in urlparse(link).path.split("/") if p]
+    if len(parts) < 4 or parts[0] != "share" or parts[2] != "photo":
+        return {"error": {"code": "INVALID_INPUT", "message": "photo-url must be an album photo link."}}
+    photo_id = parts[3]
+    fail_once = [p for p in os.environ.get("FAKE_BRIDGE_FAIL_ONCE", "").split(",") if p]
+    if photo_id in fail_once and log:
+        marker = os.path.join(os.path.dirname(log), f"failed-once-{photo_id}")
+        if not os.path.exists(marker):
+            open(marker, "w").close()
+            return {"error": {"code": "TARGET_UNAVAILABLE", "message": "No visible tile with that href."}}
+    if photo_id in os.environ.get("FAKE_BRIDGE_FETCH_FAIL", "").split(","):
+        return {"error": {"code": "IMAGE_UNAVAILABLE", "message": "The tile has no rendered image."}}
+    return {"result": {"runId": "run-fetch", "adapterId": "google-photos", "outputs": {"image": {
+        "kind": "file", "name": "image.jpg", "mimeType": "image/jpeg", "width": 16, "height": 12,
+        "base64": base64.b64encode(TINY_JPEG).decode("ascii")}}}}
+
+
 if command == "tabs":
     reply = {"result": fixture["tabs"]}
+elif command == "catalog":
+    default = [{"id": "google-photos", "recipes": [{"id": "list-shared-album-photos"}]}] if any(
+        "google-photos" in t.get("adapterIds", []) for t in fixture["tabs"]) else []
+    reply = {"result": fixture.get("catalog", default)}
 elif command == "run":
-    assert args["adapterId"] == "google-photos" and args["recipeId"] == "list-shared-album-photos", args
-    reply = fixture["runs"].get(str(args["tabId"]),
-                                {"error": {"code": "TAB_NOT_FOUND", "message": "No such tab."}})
+    assert args["adapterId"] == "google-photos", args
+    if args["recipeId"] == "list-shared-album-photos":
+        reply = fixture["runs"].get(str(args["tabId"]),
+                                    {"error": {"code": "TAB_NOT_FOUND", "message": "No such tab."}})
+    elif args["recipeId"] == "fetch-shared-album-photo" and "fetch-shared-album-photo" in json.dumps(
+            fixture.get("catalog", [])):
+        reply = fetch(args) if str(args["tabId"]) in fixture["runs"] else \
+            {"error": {"code": "TAB_NOT_FOUND", "message": "No such tab."}}
+    else:
+        reply = {"error": {"code": "RECIPE_NOT_FOUND", "message": args["recipeId"]}}
 else:
     reply = {"error": {"code": "UNKNOWN_COMMAND", "message": command}}
 

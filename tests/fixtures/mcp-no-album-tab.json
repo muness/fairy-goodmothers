@@ -1,0 +1,21 @@
+{
+  "tabs": [],
+  "catalog": [
+    {
+      "id": "google-photos",
+      "title": "Google Photos",
+      "recipes": [
+        {
+          "id": "list-shared-album-photos"
+        },
+        {
+          "id": "fetch-shared-album-photo",
+          "inputs": {
+            "photo-url": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "runs": {}
+}

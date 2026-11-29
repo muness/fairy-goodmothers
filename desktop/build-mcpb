@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Build the Claude Desktop extension: dist/fairy-goodmothers-<version>.mcpb
+
+The bundle is a zip with manifest.json at its root and the server under server/:
+    server/fgm_server.py, server/fgm/*.py           the MCP server (this repo)
+    server/incremental_state.py                     progress tracker (repo root)
+    server/enrichment.py                            retailer lookup (repo root)
+Everything is standard-library Python 3.9+, so nothing is installed on the volunteer's computer.
+
+    python3 desktop/build-mcpb [--out DIR]
+
+If `npx @anthropic-ai/mcpb` is available, also run `mcpb validate` on the manifest (pass --no-validate to skip).
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+DESKTOP = Path(__file__).resolve().parent
+ROOT = DESKTOP.parent
+REQUIRED_MODULES = ("incremental_state.py", "enrichment.py")
+FIXED_TIME = (2026, 1, 1, 0, 0, 0)  # reproducible zip entries
+
+
+def files():
+    yield DESKTOP / "manifest.json", "manifest.json"
+    yield DESKTOP / "README.md", "README.md"
+    yield DESKTOP / "server" / "fgm_server.py", "server/fgm_server.py"
+    for path in sorted((DESKTOP / "server" / "fgm").glob("*.py")):
+        yield path, f"server/fgm/{path.name}"
+    for name in REQUIRED_MODULES:
+        yield ROOT / name, f"server/{name}"
+
+
+def check_manifest(manifest):
+    from importlib import util
+    spec = util.spec_from_file_location("fgm_version", DESKTOP / "server" / "fgm" / "__init__.py")
+    module = util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    if manifest["version"] != module.__version__:
+        sys.exit(f"build-mcpb: manifest version {manifest['version']} != fgm.__version__ {module.__version__}")
+    sys.path.insert(0, str(DESKTOP / "server"))
+    sys.path.insert(1, str(ROOT))
+    from fgm.tools import TOOLS
+    declared = [t["name"] for t in manifest["tools"]]
+    actual = [t.name for t in TOOLS]
+    if declared != actual:
+        sys.exit(f"build-mcpb: manifest tools {declared} don't match the server's tools {actual}")
+
+
+def validate_with_official_cli():
+    npx = shutil.which("npx")
+    if not npx:
+        print("build-mcpb: npx not found; skipped `mcpb validate`", file=sys.stderr)
+        return
+    done = subprocess.run([npx, "-y", "@anthropic-ai/mcpb", "validate", str(DESKTOP / "manifest.json")],
+                          capture_output=True, text=True, timeout=300)
+    if done.returncode != 0:
+        sys.exit("build-mcpb: mcpb validate failed:\n" + done.stdout + done.stderr)
+    print("build-mcpb: mcpb validate: OK", file=sys.stderr)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="build-mcpb", description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, default=ROOT / "dist")
+    parser.add_argument("--no-validate", action="store_true", help="Skip the official `mcpb validate` check")
+    options = parser.parse_args(argv)
+    manifest = json.loads((DESKTOP / "manifest.json").read_text(encoding="utf-8"))
+    for source, _name in files():
+        if not source.is_file():
+            sys.exit(f"build-mcpb: missing {source.relative_to(ROOT)}")
+    check_manifest(manifest)
+    if not options.no_validate:
+        validate_with_official_cli()
+    options.out.mkdir(parents=True, exist_ok=True)
+    target = options.out / f"{manifest['name']}-{manifest['version']}.mcpb"
+    tmp = target.with_name(target.name + ".tmp")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for source, name in files():
+            info = zipfile.ZipInfo(name, FIXED_TIME)
+            info.external_attr = (0o755 if name.endswith("fgm_server.py") else 0o644) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            bundle.writestr(info, source.read_bytes())
+    os.replace(tmp, target)
+    print(json.dumps({"file": str(target), "bytes": target.stat().st_size, "version": manifest["version"]}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

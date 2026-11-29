@@ -3,3 +3,4 @@ private/
 *.csv
 *.tmp
 __pycache__/
+dist/

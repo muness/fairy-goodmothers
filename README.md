@@ -1,92 +1,104 @@
-# Fairy Goodmothers album links
+# Fairy Goodmothers inventory tools
 
-Fairy Goodmothers keeps its dress inventory photos in shared Google Photos albums. `album-links` saves the photos currently loaded in one of those albums to a CSV on your computer. Each row has the photo's position on the page, its link, and the label Google Photos shows for it, usually a timestamp. Rows stay in page order.
+Fairy Goodmothers keeps photos of donated dresses in shared Google Photos albums. This folder turns one of those albums into an inventory CSV:
 
-The tool reads the album through the Browser Recipes extension already signed into your browser. It runs the community recipe **List the visible photos in a shared Google Photos album** (`google-photos/list-shared-album-photos`). It doesn't download images, pair front and back photos, assign dress IDs, or send data anywhere. Those decisions stay with a person.
+- **Claude Desktop extension** (`desktop/`). A volunteer gives Claude the album link. Claude looks at the photos one at a time, records what the dress tags say, and returns a private CSV with photo links and public retailer details. It saves progress after every photo, so work can stop and continue in a later chat.
+- **`album-links`**. A command-line tool that saves the album's photo links to a CSV. See [album-links](#album-links).
 
-## Before you start
+Both read the album through **Browser Recipes**, which runs in the volunteer's own signed-in browser. Many donation albums are shared with a Google account rather than by a public link. Google answers "not found" when anyone else asks for them, so the signed-in browser is the only way to see those photos.
 
-1. Set up the Browser Recipes extension and its terminal bridge, and confirm `browser-recipes tabs` prints JSON. [Bridge setup](https://github.com/open-horizon-labs/browser-recipes/blob/main/bridge/README.md)
-2. In Browser Recipes settings, turn on **Allow programs on this computer to run recipes**.
-3. Install the Google Photos adapter and grant access to `https://photos.google.com`. If the community catalog doesn't list it yet, run `node scripts/pack.mjs > /tmp/catalog.json` in a catalog checkout that contains `adapters/google-photos`. Then choose that file under **Installed library** and click **Install changes**.
-4. Open the shared album in grid view. Scroll until the photos you want have loaded.
+## Claude Desktop extension
 
-Python 3.9 or later is enough. The tool has no other dependencies.
+### What the volunteer needs (one time)
 
-## Run it
+1. **Browser Recipes** in the browser where they're signed in to Google Photos, with its terminal bridge set up. `browser-recipes tabs` should print JSON. [Bridge setup](https://github.com/open-horizon-labs/browser-recipes/blob/main/bridge/README.md)
+2. In Browser Recipes settings, **Allow programs on this computer to run recipes** is on, the **Google Photos** adapter is installed with both recipes, *list-shared-album-photos* and *fetch-shared-album-photo*, and access to `https://photos.google.com` is granted.
+3. **Claude Desktop on a Mac.** Double-click `fairy-goodmothers-<version>.mcpb` and click **Install**. Choose an inventory folder (default: `Documents/Fairy Goodmothers`). If macOS asks to install the command line developer tools, click **Install**: they provide the `python3` the extension runs on.
 
-Pass the album's tab ID, the album ID, or both. `browser-recipes tabs` lists tab IDs. Tabs the Google Photos adapter can read show `"adapterIds": ["google-photos"]`.
+Then ask Claude to **check setup**. It names anything that's missing, such as an adapter that isn't granted, a recipe that isn't installed, or a folder that can't be written.
+
+To make the `.mcpb` file:
 
 ```sh
-./album-links --tab 123
-./album-links --album 'https://photos.google.com/share/ALBUM_ID?key=...'
-./album-links --tab 123 --album ALBUM_ID
+python3 desktop/build-mcpb        # → dist/fairy-goodmothers-<version>.mcpb
 ```
 
-- **`--tab`** reads that tab.
-- **`--album`** accepts the album ID or a pasted share link. The tool uses only the ID after `/share/`. Without `--tab`, it reads each Google Photos tab and uses the one whose photo links all belong to that album. A tab that isn't showing an album grid can add about four seconds. With `--tab`, it refuses to save a tab that shows a different album.
+It bundles the server with `incremental_state.py` and `enrichment.py`. It's all standard-library Python, so nothing else gets installed. If `npx` is available, the build also runs the official `mcpb validate` on the manifest.
 
-The CSV goes to `private/album-<album-id>.csv` unless you pass `--out`. The `private/` folder is created readable only by you, and git ignores it. The command prints a summary without links:
+### Using it
+
+Open the album in the browser in grid view and scroll to the bottom so every photo has loaded. Then, in Claude Desktop:
+
+> Catalog this donation album: https://photos.google.com/share/…
+
+Or pick **Catalog a donation album** from the **+** menu. Claude:
+
+1. **Syncs the album** (`sync_album`). It asks the browser for the photo list: photo IDs, links, and taken times only. Nothing is downloaded. New photos join the to-do list, and photos already done stay done.
+2. **Goes through the photos still to do** (`list_pending`, `view_photo`, `save_observation`). The browser fetches **one** photo at a time, at most 2048 px, through the volunteer's own session. Claude reads the tags, zooming in when needed, and saves its decision before it moves on:
+   - `item`: the photo shows a donated dress or its tags. Claude saves the printed values (inventory number, style, tagged color, US size, retail ID, barcode text, QR link when readable) and which dress the photo belongs to. A photo link is `confirmed` only when the photo itself shows that dress's number or tag. Otherwise it's `uncertain`, with the reason.
+   - `no_inventory`: nothing to record.
+   - `needs_review`: a person must decide.
+
+   A photo is marked done only once its decision is saved. A photo that fails to load stays on the to-do list with the error, and it's tried again later, never skipped.
+3. **Builds the CSV** (`review_batch`, `build_inventory_csv`). Every row comes from everything saved so far, across chats, with the photo links and the retailer lookup from `enrichment.py`. Claude reports the file path and how many photos are done, still to do, or waiting for a person.
+
+To continue later, say "continue the donation album". Claude only looks at the photos still to do. A second pass over a finished album fetches nothing.
+
+### Files
+
+Everything stays in the inventory folder, readable only by the volunteer's account:
+
+| File | What it holds |
+| --- | --- |
+| `intake.sqlite3` | Progress: every photo seen, its decision and readings, failures, history |
+| `cache/<album>/` | The one copy of each photo Claude has looked at, so zooming or a later chat doesn't fetch it again |
+| `inventory/<batch>-inventory.csv` | The final CSV: tag readings, photo links, review notes, retailer details |
+| `inventory/<batch>-observed.csv` | The same rows without retailer details |
+
+The first 12 CSV columns are `inventory_number, donation_batch, style, tagged_color, us_size, retail_id, code128_value, tag_photo_url, tag_photo_taken, overall_photo_url, tag_qr_url, review_note`. Then come `photo_links` (every photo of that dress), the photo positions and how they were linked, the uncertain fields, and the retailer columns. To open it in Google Sheets, use File → Import → Upload, and turn off "Convert text to numbers, dates, and formulas" so IDs keep their leading zeros.
+
+Photo links work like the album's share link, so Claude doesn't repeat them in chat unless asked.
+
+### Limits
+
+- **The photo list covers only photos the browser has loaded.** Google Photos loads thumbnails as you scroll, can unload ones far above, and the recipe returns at most 500 per read. Claude says how many photos it listed. It never calls a listing complete. Compare that count with the number the album shows. If the album shows more, scroll further and sync again: new photos are added, and nothing already done is lost. Photos missing from a later listing are kept.
+- **A photo has to be loaded in the grid to be fetched.** If the browser says it isn't (`TARGET_UNAVAILABLE`), scroll to it and try again. The photo stays on the to-do list until then.
+- **Mac only.** Shrinking and zooming photos uses the Mac's built-in `sips`, or ImageMagick or Pillow when installed. Without any of these, photos still show at normal size, but zoom doesn't work.
+- Taken times come from the grid labels, which depend on the interface language. Recipes were tested on an English-language album.
+- Claude reads tags from pictures, so readings can be wrong. Uncertain readings, conflicting readings from two photos of the same dress, and uncertain photo links all go into `review_note` for a person to check.
+
+### Running from a checkout instead of the `.mcpb`
+
+Add this to Claude Desktop's `claude_desktop_config.json` (Settings → Developer → Edit Config), then restart Claude Desktop. The data then goes to `private/` in this folder:
 
 ```json
-{ "tab": 123, "album": "ALBUM_ID", "file": "private/album-ALBUM_ID.csv", "rows": 48, "added": 48 }
+{
+  "mcpServers": {
+    "fairy-goodmothers": {
+      "command": "python3",
+      "args": ["/path/to/fairy-goodmothers/desktop/server/fgm_server.py"]
+    }
+  }
+}
 ```
 
-Add `--print` to include the rows in the output.
+Set `"env": {"FGM_DATA_DIR": "/some/folder"}` to use another folder, or set `BROWSER_RECIPES_BIN` if `browser-recipes` isn't in `~/.local/bin`, `/opt/homebrew/bin`, or `/usr/local/bin`.
 
-### Large albums
+## album-links
 
-Google Photos loads thumbnails as you scroll and can drop ones that have scrolled out of view. A single read returns at most 500 photos. To cover a long album, read, scroll further down, then read again with `--append`:
+`album-links` saves the photos currently loaded in an album to `private/album-<album-id>.csv`. Each row has the photo's position, its link, and Google Photos' label. Rows stay in page order. It doesn't download images, pair photos, or assign dress IDs. It needs the same Browser Recipes setup as above.
 
 ```sh
-./album-links --tab 123
-# scroll down in the album
-./album-links --tab 123 --append
+./album-links --tab 123                  # a tab ID from `browser-recipes tabs`
+./album-links --album 'https://photos.google.com/share/ALBUM_ID'
+./album-links --tab 123 --append         # after scrolling further: add newly loaded photos
 ```
 
-`--append` keeps the rows already in the file and adds photos it hasn't seen, in the order they appear. Scroll in one direction only, from top to bottom, so the file follows the album order. Without `--append`, each run replaces the file.
+It prints a summary without links, such as `{ "tab": 123, "album": "ALBUM_ID", "file": "…", "rows": 48, "added": 48 }`. Add `--print` to include the rows. With `--tab` and `--album` together, it refuses a tab that shows a different album. A single read returns at most 500 photos. For a long album, read, scroll down, and read again with `--append`, scrolling from top to bottom only.
 
-## Run it from Claude Desktop
+## Not part of the normal workflow: `neo_album.py`
 
-This repository doesn't add a Claude Desktop extension, connector, or MCP server. Instead, open a Claude Desktop session that can run commands in this folder, such as a Claude Code session, and ask it to run the tool:
-
-> Run `browser-recipes tabs`, then run `./album-links --tab 123`. Tell me how many photos it saved and where the file is.
-
-Claude reads `CLAUDE.md` here, which tells it to report only counts and the file path, keep the rows in order, and leave pairing and dress IDs to you. Photo links work like the album share link. Anyone with a link can open that photo. Ask for them in chat only when you need them.
-
-## Optional: download a whole album through BrowserOS neo
-
-Some albums are shared with your Google account rather than through a public link. Opened signed out, those links return "not found", so only a signed-in browser can get the photos. If you use [BrowserOS neo](https://browseros.com) and it is signed in to that account, `neo_album.py` gets the original photos the way you would by hand: it opens the album in a new background tab, clicks **More options**, then **Download all**. It checks the ZIP and copies it to `private/intake/`.
-
-You need BrowserOS neo running and signed in, and nothing else. There's nothing to install, and you don't enter any passwords or keys.
-
-```sh
-export NEO_MCP_URL=http://127.0.0.1:9010/mcp    # BrowserOS neo's local MCP address
-python3 neo_album.py --album 'https://photos.google.com/share/ALBUM_ID'
-```
-
-```json
-{ "album": "ALBUM_ID", "file": "private/intake/album-ALBUM_ID-20261129T203000Z.zip", "bytes": 52000000,
-  "entries": 17, "media": 17, "jpg": 17, "uncompressed_bytes": 51900000, "source": "browseros-neo",
-  "browser_download": "/home/you/Downloads/Album.zip", "closed_tab": 61 }
-```
-
-`9010` is BrowserOS neo's usual address. If a second BrowserOS is running, for example a headless copy another program started, that copy can take `9010`, and your signed-in neo moves to the next free port (`9012` on the machine this was tested on). The wrong copy shows up as "lost its browser window" or a sign-in error. Use the address your signed-in BrowserOS neo gives for connecting apps.
-
-Tested live on 2026-11-29 with an album shared with the signed-in account. Opened signed out, that album returns 404. Through neo, the run took 17 seconds and staged a fresh ZIP with all 17 photos, including one Motion Photo (`.MP.jpg`). The album showed 17 photos, and the ZIP held the same 17 file names as a manual Download all.
-
-- Compare `entries` with the photo count the album shows. If they differ, say so before you use the ZIP.
-- Entries in the ZIP aren't in album order, and their modified times are the export time. Use each photo's capture time (EXIF, or the `PXL_YYYYMMDD_HHMMSS` name, which is UTC) for order.
-- The tool talks only to a BrowserOS neo on this computer (`127.0.0.1` or `localhost`). It works in its own tab and leaves your tabs and other agents' tabs alone. It closes its tab when it finishes. If something goes wrong, for example Google asks you to sign in, it leaves the tab open so you can fix it there.
-- It doesn't change album sharing, extract the ZIP, or delete the copy in your Downloads folder.
-
-### Without the script: ask Claude Desktop
-
-If Claude Desktop has the BrowserOS neo connector, you can skip `NEO_MCP_URL` and ask:
-
-> Using BrowserOS neo, open this album in a new tab: `<album link>`. Click More options, then Download all, and tell me the path of the downloaded ZIP. Then run `python3 neo_album.py --album '<album link>' --zip '<that path>'` here and tell me the entries count and the file path.
-
-`--zip` skips the browser. It checks a ZIP you already have and copies it into `private/intake/` the same way.
+`neo_album.py` downloads a whole album as a ZIP through BrowserOS neo ("Download all"). The extension doesn't use it, and the volunteer workflow doesn't need it: the extension fetches only the photos still to do, one at a time. Run it only when someone explicitly asks for a bulk copy. See its `--help`.
 
 ## Test
 
@@ -94,10 +106,16 @@ If Claude Desktop has the BrowserOS neo connector, you can skip `NEO_MCP_URL` an
 python3 -m unittest discover -s tests
 ```
 
-The tests run `album-links` against `tests/fake-browser-recipes`, a stand-in for the bridge that replays the synthetic albums in `tests/fixtures/`. They check page order, duplicate removal, appending after a scroll, album matching, file permissions, and that stdout contains no links. They don't contact a browser or Google Photos. `tests/test_neo_album.py` runs `neo_album.py` against a synthetic local MCP server and synthetic ZIPs.
+Everything is synthetic. Nothing contacts a browser, Google Photos, or a retailer.
 
-## Limits
-
-- The tool reads only the photos Google Photos has loaded on the page, up to 500 per run.
-- It reads the grid's link labels, which depend on the interface language. The recipe was tested on an English-language album.
-- If Google Photos changes its page, the catalog adapter's `album-photo-links` selector needs an update. This repository doesn't change the recipe or the Browser Recipes runtime.
+- `test_desktop_mcp.py` starts the extension's server as a subprocess and talks MCP over stdio, the way Claude Desktop does. `tests/fake-browser-recipes` stands in for the bridge, logs every call, and returns picture bytes like the real recipe. A fake `enrichment.py` stands in for the retailer lookup. The tests cover:
+  - one fetch per photo
+  - resuming in a new session
+  - no fetches on a second pass, and exactly one on a forced retry
+  - failed downloads staying on the to-do list
+  - plain-language errors for each setup problem
+  - the enrichment contract
+  - private file modes
+- `test_mcpb_bundle.py` builds the `.mcpb`, unpacks it, and runs the server from the bundle with the manifest's own command.
+- `test_desktop_units.py` covers link parsing, EXIF, image prep, label times, and how readings from several photos merge.
+- `test_album_links.py`, `test_incremental_state.py`, `test_enrichment.py`, and `test_neo_album.py` test the other modules.

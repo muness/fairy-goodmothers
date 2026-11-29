@@ -1,0 +1,66 @@
+{
+  "tabs": [
+    {
+      "tabId": 301,
+      "adapterIds": [
+        "google-photos"
+      ]
+    },
+    {
+      "tabId": 400,
+      "adapterIds": [
+        "hacker-news"
+      ]
+    }
+  ],
+  "catalog": [
+    {
+      "id": "google-photos",
+      "title": "Google Photos",
+      "recipes": [
+        {
+          "id": "list-shared-album-photos"
+        },
+        {
+          "id": "fetch-shared-album-photo",
+          "inputs": {
+            "photo-url": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "runs": {
+    "301": {
+      "result": {
+        "runId": "run-301b",
+        "adapterId": "google-photos",
+        "outputs": {
+          "photos": [
+            {
+              "text": "",
+              "attributes": {
+                "href": "https://photos.google.com/share/SYNTH-ALBUM-B/photo/SYNTH-B4",
+                "aria-label": "Photo - Portrait - Jan 2, 2026, 10:03:00 AM"
+              }
+            },
+            {
+              "text": "",
+              "attributes": {
+                "href": "https://photos.google.com/share/SYNTH-ALBUM-B/photo/SYNTH-B5",
+                "aria-label": "Photo - Portrait - Jan 2, 2026, 10:04:00 AM"
+              }
+            },
+            {
+              "text": "",
+              "attributes": {
+                "href": "https://photos.google.com/share/SYNTH-ALBUM-B/photo/SYNTH-B6",
+                "aria-label": "Photo - Portrait - Jan 2, 2026, 10:05:00 AM"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

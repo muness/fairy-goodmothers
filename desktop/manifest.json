@@ -1,0 +1,65 @@
+{
+  "manifest_version": "0.3",
+  "name": "fairy-goodmothers",
+  "display_name": "Fairy Goodmothers Donation Intake",
+  "version": "0.2.0",
+  "description": "Turn a shared Google Photos donation album into a private inventory CSV, one photo at a time.",
+  "long_description": "Claude reads the album's photo list from your signed-in browser (Browser Recipes), looks at each photo still to do, records what the dress tags say, and builds a private inventory CSV with photo links and public retailer details. Progress is saved after every photo, so you can stop and continue later. Photos and the CSV stay on this computer, in the inventory folder you choose.",
+  "author": {
+    "name": "Fairy Goodmothers volunteers"
+  },
+  "license": "UNLICENSED",
+  "keywords": ["inventory", "google photos", "donations", "csv"],
+  "server": {
+    "type": "python",
+    "entry_point": "server/fgm_server.py",
+    "mcp_config": {
+      "command": "python3",
+      "args": ["${__dirname}/server/fgm_server.py"],
+      "env": {
+        "FGM_DATA_DIR": "${user_config.inventory_folder}",
+        "BROWSER_RECIPES_BIN": "${user_config.browser_recipes_program}",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      }
+    }
+  },
+  "tools": [
+    {"name": "check_setup", "description": "Check that this computer is ready: inventory folder, progress tracker, retailer lookup, signed-in browser connection, image tools."},
+    {"name": "sync_album", "description": "Read the shared album's photo list from the signed-in browser and add new photos to the to-do list (no pictures downloaded)."},
+    {"name": "list_pending", "description": "List photos that still need a decision, including ones that failed to load before."},
+    {"name": "view_photo", "description": "Get one photo from the signed-in browser and show it; zoom to read small tag text."},
+    {"name": "save_observation", "description": "Save the decision and tag readings for one photo; this marks it done."},
+    {"name": "review_batch", "description": "Summarize items, uncertain or conflicting readings, photos needing a person, and photos still to do."},
+    {"name": "build_inventory_csv", "description": "Write the private inventory CSV with photo links and public retailer details, and return its path."},
+    {"name": "list_batches", "description": "List the donation albums worked on from this computer, with progress."}
+  ],
+  "prompts": [
+    {
+      "name": "catalog_donation_album",
+      "description": "Turn a shared Google Photos donation album into the inventory CSV, continuing where the last session stopped.",
+      "arguments": ["album_link"],
+      "text": "Please catalog this donation album for Fairy Goodmothers and give me the inventory CSV.\nAlbum link: ${arguments.album_link}\nFollow the Fairy Goodmothers workflow: check setup, sync the album, go through the photos still to do one at a time (save each before the next), then review and build the CSV. Tell me the file path, how many photos are done or still to do, and which rows need checking."
+    }
+  ],
+  "user_config": {
+    "inventory_folder": {
+      "type": "directory",
+      "title": "Inventory folder",
+      "description": "Where progress, downloaded photos and inventory CSVs are kept. Private to you.",
+      "required": true,
+      "default": "${DOCUMENTS}/Fairy Goodmothers"
+    },
+    "browser_recipes_program": {
+      "type": "file",
+      "title": "Browser Recipes program (optional)",
+      "description": "Only if setup can't find it: the browser-recipes program from the Browser Recipes bridge setup.",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin"],
+    "runtimes": {
+      "python": ">=3.9"
+    }
+  }
+}
