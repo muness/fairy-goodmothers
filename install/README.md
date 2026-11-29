@@ -1,6 +1,6 @@
 # Install the Fairy Goodmothers donation intake
 
-> **The Chrome install link is pending.** Browser Recipes is uploaded to the Chrome Web Store as a draft, and the store has issued its item ID (`lgddpblpdcbipdfbpnchigiiphakkohd`, recorded in `desktop/store-identity.json`). The listing isn't published yet: it still has to be submitted, reviewed, and approved as an unlisted extension. Until then its store link doesn't work, and a new volunteer can't finish setup. Claude stops at "publisher pending" and doesn't show the link.
+> **The Chrome install link is pending.** Browser Recipes is submitted to the Chrome Web Store and is pending Google's review. The store has issued its item ID (`lgddpblpdcbipdfbpnchigiiphakkohd`, recorded in `desktop/store-identity.json` with status `in_review`). The listing isn't published yet: Google still has to approve it as an unlisted extension. Until then its store link doesn't work, and a new volunteer can't finish setup. Claude stops at "publisher pending" and doesn't show the link.
 >
 > When the listing is published, the publisher changes `status` to `published` in `desktop/store-identity.json`, rebuilds this folder, and removes this notice.
 
@@ -54,7 +54,7 @@ The Chrome Web Store identity comes from `desktop/store-identity.json`, which th
 
 | Field | Value |
 | --- | --- |
-| `status` | `pending`, then `in_review`, then `published`. The extension links to the store and sets up the connection only when this is `published`. Now: `pending` (draft uploaded, not yet submitted for review). |
+| `status` | `pending`, then `in_review`, then `published`. The extension links to the store and sets up the connection only when this is `published`. Now: `in_review` (submitted, pending Google's review). |
 | `chrome_web_store_id` | The 32-letter item ID the Chrome Web Store issued when the draft was created. It stays the same through review and publication. Never a temporary or unpacked ID. Now: `lgddpblpdcbipdfbpnchigiiphakkohd`. |
 | `chrome_web_store_url` | `https://chromewebstore.google.com/detail/<ID>`. Unlisted items use the same detail URL. It opens only after publication. |
 | `native_host_name` | `org.openhorizonlabs.tab_recipes`. It must match the extension's `connectNative` name. |
@@ -78,4 +78,4 @@ python3 -m unittest discover -s tests
 
 `tests/test_browser_onboarding.py` covers every setup stage. It also runs the bundled connection program the way Chrome would, against a simulated extension.
 
-**Still pending:** an end-to-end install on a real Mac, signed in to Google, with the store-published extension. That waits for the publisher's review.
+**Still pending:** an end-to-end install on a real Mac, signed in to Google, with the store-published extension. That waits until Google approves and publishes the listing.

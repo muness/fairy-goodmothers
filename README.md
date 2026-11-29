@@ -11,7 +11,7 @@ Both read the album through **Browser Recipes**, which runs in the volunteer's o
 
 ### What the volunteer needs (one time)
 
-**Two normal installs: one in Claude, one in Chrome. Step-by-step guide: [install/README.md](install/README.md).** That guide includes the current store status: Browser Recipes is uploaded to the Chrome Web Store as a draft with its store-issued ID, but it isn't published yet, so it isn't ready for volunteers.
+**Two normal installs: one in Claude, one in Chrome. Step-by-step guide: [install/README.md](install/README.md).** That guide includes the current store status: Browser Recipes is submitted to the Chrome Web Store and waiting for Google's review. It isn't published yet, so it isn't ready for volunteers.
 
 1. **Claude Desktop on a Mac.** Double-click `install/fairy-goodmothers-<version>.mcpb` and click **Install**. Choose an inventory folder (default: `Documents/Fairy Goodmothers`). If macOS asks to install the command line developer tools, click **Install**: they provide the `python3` the extension runs on.
 2. **Start with the album link.** Claude saves it, then takes her through the browser side one step at a time:
@@ -22,7 +22,7 @@ Both read the album through **Browser Recipes**, which runs in the volunteer's o
 
    Once everything is ready, Claude carries on with the same album.
 
-The extension bundles the Browser Recipes connection program (its native messaging host and command-line client, `desktop/server/vendor/browser_recipes`, pinned to an upstream commit with hashes). That's why the volunteer needs no Terminal or pipx. The connection allows only the extension ID the Chrome Web Store issued, as recorded by the publisher in `desktop/store-identity.json`. The file already holds the ID issued for the draft listing, but its status stays `pending` until the listing is published. Until it says `published`, setup stops with a clear "publisher pending" message and shows no store link.
+The extension bundles the Browser Recipes connection program (its native messaging host and command-line client, `desktop/server/vendor/browser_recipes`, pinned to an upstream commit with hashes). That's why the volunteer needs no Terminal or pipx. The connection allows only the extension ID the Chrome Web Store issued, as recorded by the publisher in `desktop/store-identity.json`. The file already holds the store-issued ID, and its status is `in_review` while Google reviews the listing. Until it says `published`, setup stops with a clear "publisher pending" message and shows no store link.
 
 To make the `.mcpb` file:
 

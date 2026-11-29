@@ -119,9 +119,10 @@ class StagesTest(Fixture):
         return onboarding.assess(None)
 
     def test_publisher_pending_is_a_clear_hard_stop(self):
-        # Before the store issues an ID, and after it issues one for a draft that isn't published yet.
-        for changes in ({"chrome_web_store_id": None, "chrome_web_store_url": None}, {}):
-            identity(self.identity, status="pending", **changes)
+        # Before the store issues an ID, after it issues one for a draft, and while the listing is in review.
+        for changes in ({"status": "pending", "chrome_web_store_id": None, "chrome_web_store_url": None},
+                        {"status": "pending"}, {"status": "in_review"}):
+            identity(self.identity, **changes)
             self.chrome()
             result = self.stage()
             self.assertEqual((result["stage"], result["blocker"], result["store_url"]),
