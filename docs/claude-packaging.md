@@ -24,3 +24,9 @@ A volunteer could start with this instruction and edit it as needed.
 Before the first sync, verify whether the charity reuses dress numbers and whether a season or batch is part of the key. Confirm the destination, header mapping, editable columns, and who should see photo links. Keep those choices with the inventory coordinator’s local directions. If writes become part of the workflow, track each confirmed Sheet update separately from photo completion. A failed write can then retry from the saved inventory without fetching the images again.
 
 [Google Workspace connectors in Claude](https://support.claude.com/en/articles/10166901-use-google-workspace-connectors) · [Claude inside Sheets](https://support.claude.com/en/articles/16951679-use-claude-in-google-docs-sheets-and-slides)
+
+## Sharing with other volunteers
+
+For one coordinator on Pro, send a custom plugin file she can install herself. If the charity later uses Claude Team, an owner can publish a plugin in a private organization marketplace by uploading a ZIP or syncing a private GitHub repository. Members cannot edit a managed plugin, so keep the coordinator’s changing spreadsheet directions in a project instruction or a file she owns.
+
+[Personal plugin installation](https://support.claude.com/en/articles/13837440-use-plugins-in-claude) · [Organization distribution](https://support.claude.com/en/articles/13837433-manage-plugins-for-your-organization)
