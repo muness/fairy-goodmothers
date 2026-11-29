@@ -54,13 +54,47 @@ This repository doesn't add a Claude Desktop extension, connector, or MCP server
 
 Claude reads `CLAUDE.md` here, which tells it to report only counts and the file path, keep the rows in order, and leave pairing and dress IDs to you. Photo links work like the album share link. Anyone with a link can open that photo. Ask for them in chat only when you need them.
 
+## Optional: download a whole album through BrowserOS neo
+
+Some albums are shared with your Google account rather than through a public link. Opened signed out, those links return "not found", so only a signed-in browser can get the photos. If you use [BrowserOS neo](https://browseros.com) and it is signed in to that account, `neo_album.py` gets the original photos the way you would by hand: it opens the album in a new background tab, clicks **More options**, then **Download all**. It checks the ZIP and copies it to `private/intake/`.
+
+You need BrowserOS neo running and signed in, and nothing else. There's nothing to install, and you don't enter any passwords or keys.
+
+```sh
+export NEO_MCP_URL=http://127.0.0.1:9010/mcp    # BrowserOS neo's local MCP address
+python3 neo_album.py --album 'https://photos.google.com/share/ALBUM_ID'
+```
+
+```json
+{ "album": "ALBUM_ID", "file": "private/intake/album-ALBUM_ID-20261129T203000Z.zip", "bytes": 52000000,
+  "entries": 17, "media": 17, "jpg": 17, "uncompressed_bytes": 51900000, "source": "browseros-neo",
+  "browser_download": "/home/you/Downloads/Album.zip", "closed_tab": 61 }
+```
+
+`9010` is BrowserOS neo's usual address. If a second BrowserOS is running, for example a headless copy another program started, that copy can take `9010`, and your signed-in neo moves to the next free port (`9012` on the machine this was tested on). The wrong copy shows up as "lost its browser window" or a sign-in error. Use the address your signed-in BrowserOS neo gives for connecting apps.
+
+Tested live on 2026-11-29 with an album shared with the signed-in account. Opened signed out, that album returns 404. Through neo, the run took 17 seconds and staged a fresh ZIP with all 17 photos, including one Motion Photo (`.MP.jpg`). The album showed 17 photos, and the ZIP held the same 17 file names as a manual Download all.
+
+- Compare `entries` with the photo count the album shows. If they differ, say so before you use the ZIP.
+- Entries in the ZIP aren't in album order, and their modified times are the export time. Use each photo's capture time (EXIF, or the `PXL_YYYYMMDD_HHMMSS` name, which is UTC) for order.
+- The tool talks only to a BrowserOS neo on this computer (`127.0.0.1` or `localhost`). It works in its own tab and leaves your tabs and other agents' tabs alone. It closes its tab when it finishes. If something goes wrong, for example Google asks you to sign in, it leaves the tab open so you can fix it there.
+- It doesn't change album sharing, extract the ZIP, or delete the copy in your Downloads folder.
+
+### Without the script: ask Claude Desktop
+
+If Claude Desktop has the BrowserOS neo connector, you can skip `NEO_MCP_URL` and ask:
+
+> Using BrowserOS neo, open this album in a new tab: `<album link>`. Click More options, then Download all, and tell me the path of the downloaded ZIP. Then run `python3 neo_album.py --album '<album link>' --zip '<that path>'` here and tell me the entries count and the file path.
+
+`--zip` skips the browser. It checks a ZIP you already have and copies it into `private/intake/` the same way.
+
 ## Test
 
 ```sh
 python3 -m unittest discover -s tests
 ```
 
-The tests run `album-links` against `tests/fake-browser-recipes`, a stand-in for the bridge that replays the synthetic albums in `tests/fixtures/`. They check page order, duplicate removal, appending after a scroll, album matching, file permissions, and that stdout contains no links. They don't contact a browser or Google Photos.
+The tests run `album-links` against `tests/fake-browser-recipes`, a stand-in for the bridge that replays the synthetic albums in `tests/fixtures/`. They check page order, duplicate removal, appending after a scroll, album matching, file permissions, and that stdout contains no links. They don't contact a browser or Google Photos. `tests/test_neo_album.py` runs `neo_album.py` against a synthetic local MCP server and synthetic ZIPs.
 
 ## Limits
 
