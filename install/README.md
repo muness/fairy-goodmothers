@@ -8,8 +8,8 @@ For Claude, pick **one** file, depending on where she works:
 
 | File | Use it in | What it is |
 | --- | --- | --- |
-| [`fairy-goodmothers-plugin-0.3.11.zip`](fairy-goodmothers-plugin-0.3.11.zip) | **Cowork** | The Claude plugin: the get-started, inventory and update-sheet skills, a `photo-reader` agent that reads each photo's tags on Sonnet, and the tools. A small start script finds or downloads uv (the version and checksums Claude Desktop pins), and uv runs the tools on its own Python |
-| [`fairy-goodmothers-0.3.11.mcpb`](fairy-goodmothers-0.3.11.mcpb) | **Claude Desktop chats** | The Claude Desktop extension: the same tools. Claude runs them on its own uv and Python (server type `uv`) |
+| [`fairy-goodmothers-plugin-0.3.12.zip`](fairy-goodmothers-plugin-0.3.12.zip) | **Cowork** | The Claude plugin: the get-started, inventory and update-sheet skills, a `photo-reader` agent that reads each photo's tags on Sonnet, and the tools. A small start script finds or downloads uv (the version and checksums Claude Desktop pins), and uv runs the tools on its own Python |
+| [`fairy-goodmothers-0.3.12.mcpb`](fairy-goodmothers-0.3.12.mcpb) | **Claude Desktop chats** | The Claude Desktop extension: the same tools. Claude runs them on its own uv and Python (server type `uv`) |
 | [`SHA256SUMS`](SHA256SUMS) | | Checksums. Run `shasum -a 256 -c SHA256SUMS` here to check a download |
 
 Both include the Browser Recipes connection program from [open-horizon-labs/browser-recipes @ `aef8dab`](https://github.com/open-horizon-labs/browser-recipes/commit/aef8daba1459ec9c83a402653ab2d19323f22034) (Apache-2.0). The project itself is Apache-2.0 ([LICENSE](../LICENSE)). To download a file, open it on GitHub and choose **Download raw file**.
@@ -22,8 +22,8 @@ You need a Mac or a Windows PC with Google Chrome and Claude Desktop, signed in 
 
 1. **Install in Claude:**
    - **The plugin (Cowork), from the marketplace.** In the Claude desktop app, go to **Customize → Plugins → Add marketplace**, type `muness/fairy-goodmothers`, and install **fairy-goodmothers**. Turning on **Sync automatically** for that marketplace brings later fixes without another install. Then start a Cowork task and say "Help me get started with Fairy Goodmothers": the `get-started` skill walks her through setup as numbered steps.
-   - **The plugin (Cowork), from the file.** Instead of the marketplace: **Customize → Plugins → Add → Upload plugin**, and choose `fairy-goodmothers-plugin-0.3.11.zip`. Run the inventory in a Cowork task on her own computer: the tools run there, outside Cowork's virtual machine, and that's how they reach Chrome. The first start downloads uv and a Python, so it needs an internet connection.
-   - **Claude Desktop chats (extension).** Download `fairy-goodmothers-0.3.11.mcpb` from this folder on GitHub (open it, then **Download raw file**), double-click it, and click **Install** in Claude. Keep the suggested inventory folder (`Documents/Fairy Goodmothers`) or pick another.
+   - **The plugin (Cowork), from the file.** Instead of the marketplace: **Customize → Plugins → Add → Upload plugin**, and choose `fairy-goodmothers-plugin-0.3.12.zip`. Run the inventory in a Cowork task on her own computer: the tools run there, outside Cowork's virtual machine, and that's how they reach Chrome. The first start downloads uv and a Python, so it needs an internet connection.
+   - **Claude Desktop chats (extension).** Download `fairy-goodmothers-0.3.12.mcpb` from this folder on GitHub (open it, then **Download raw file**), double-click it, and click **Install** in Claude. Keep the suggested inventory folder (`Documents/Fairy Goodmothers`) or pick another.
 2. **Start with the album link.** In Cowork, type `/fairy-goodmothers:inventory` followed by the album link, or just paste the link and ask Claude to catalog the album. In a Desktop chat, say:
 
    > Catalog this donation album: https://photos.google.com/share/…
@@ -64,11 +64,17 @@ An install through the Cowork app on a Mac or Windows PC hasn't been tested.
 
 **Team or Enterprise:** an owner can turn off **User-created skills**, which removes **Upload plugin** from members' **Add** menu, or turn off **Skills**, which turns off plugins. An owner can instead publish the plugin in the organization's private marketplace ([admin docs](https://claude.com/docs/plugins/admin.md)). If the organization turns on the `requireCoworkFullVmSandbox` managed setting, plugin servers may run inside Cowork's virtual machine, and then they can't reach Chrome. Use the Desktop extension there.
 
+## Windows: Claude installed as a packaged app
+
+Claude for Windows is often installed as a packaged (MSIX) app. Windows then keeps everything Claude starts, including these tools, inside the package: their writes to AppData and to the registry go to a private copy that Chrome never sees. That's why the connection files live in `%USERPROFILE%\.fairy-goodmothers`, outside AppData, and why the Browser Recipes host and the tools' client both keep their shared key in `%USERPROFILE%\.fairy-goodmothers\bridge`.
+
+The one thing a packaged Claude can't do is add the registry entry Chrome looks for. When the tools detect the package, `connect_browser` saves `Connect Browser Recipes to Claude.reg` in the connection folder, and Claude asks her to double-click it once. Windows asks her to confirm, then adds the entry outside the package. Without that, Browser Recipes shows "Command-line helper unavailable".
+
 ## Updating and removing
 
 - **Claude extension:** double-click a newer `.mcpb`. **Cowork plugin:** upload the newer `.zip` the same way. Progress in the inventory folder is kept either way. (Since 0.3.1 there's an inventory workbook. Ask Claude to build the inventory again to get one for an album done earlier. That uses the saved readings and doesn't look at the photos again.) If the bundled connection program changed, Claude says the connection needs an update and asks for her OK again before replacing it.
 - **Browser Recipes:** Chrome updates it from the store automatically.
-- **Removing the connection:** delete `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/org.openhorizonlabs.tab_recipes.json` and the folder `~/Library/Application Support/Fairy Goodmothers/browser-connection`. On Windows: delete the registry key `HKEY_CURRENT_USER\Software\Google\Chrome\NativeMessagingHosts\org.openhorizonlabs.tab_recipes` and the folder `%LOCALAPPDATA%\Fairy Goodmothers\browser-connection`. If Claude replaced an earlier Browser Recipes connection, a copy is in that folder's `backups/`.
+- **Removing the connection:** delete `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/org.openhorizonlabs.tab_recipes.json` and the folder `~/Library/Application Support/Fairy Goodmothers/browser-connection`. On Windows: delete the registry key `HKEY_CURRENT_USER\Software\Google\Chrome\NativeMessagingHosts\org.openhorizonlabs.tab_recipes` and the folders `%USERPROFILE%\.fairy-goodmothers\browser-connection` and `%USERPROFILE%\.fairy-goodmothers\bridge`. If Claude replaced an earlier Browser Recipes connection, a copy is in that folder's `backups/`.
 
 ## For maintainers
 

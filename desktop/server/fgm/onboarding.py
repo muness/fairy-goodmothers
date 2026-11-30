@@ -61,6 +61,24 @@ def windows():
     return platform() == "win32"
 
 
+def packaged():
+    """True when this process runs inside a packaged (MSIX) app's container, such as Claude for Windows installed
+    as a package. Windows then keeps its writes to AppData and to the registry in a private copy that Chrome never
+    sees, so the connection has to live elsewhere and be registered from outside the container."""
+    flag = os.environ.get("FGM_TEST_PACKAGED")
+    if flag is not None:
+        return flag == "1"
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    length = ctypes.c_uint32(0)
+    try:
+        result = ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(length), None)
+    except (AttributeError, OSError):
+        return False
+    return result != 15700  # APPMODEL_ERROR_NO_PACKAGE
+
+
 def local_appdata():
     return Path(os.environ.get("LOCALAPPDATA") or home() / "AppData" / "Local")
 
@@ -201,9 +219,22 @@ def _version_key(text):
 # --------------------------------------------------------------------------- the connection program
 
 def connection_dir():
+    # Windows: in the user folder, not AppData, which Windows redirects for a packaged Claude.
     if windows():
-        return local_appdata() / "Fairy Goodmothers" / "browser-connection"
+        return home() / ".fairy-goodmothers" / "browser-connection"
     return home() / CONNECTION_DIR.get(platform(), CONNECTION_DIR["linux"])
+
+
+def registration_file():
+    """Windows, packaged Claude: the file the volunteer double-clicks to register the connection with Chrome."""
+    return connection_dir() / "Connect Browser Recipes to Claude.reg"
+
+
+def registration_text(host_name, manifest):
+    escaped = str(manifest).replace("\\", "\\\\").replace('"', '\\"')
+    return ("Windows Registry Editor Version 5.00\r\n\r\n"
+            f"[HKEY_CURRENT_USER\\{registry_key(host_name)}]\r\n"
+            f'@="{escaped}"\r\n')
 
 
 def manifest_path(host_name):
@@ -220,7 +251,11 @@ def launcher_path():
 def launcher_text(python, script):
     if windows():
         quote = lambda p: '"' + str(p).replace("%", "%%") + '"'
-        return "@echo off\n" + quote(python) + " " + quote(script) + " %*\n"
+        # The host and the server's client find each other through a key file under LOCALAPPDATA. Point both at
+        # the same folder outside AppData, so a packaged Claude's private copy of AppData can't split them.
+        state = str(bridge.bridge_state_dir()).replace("%", "%%")
+        return ('@echo off\nset "LOCALAPPDATA=' + state + '"\n'
+                + quote(python) + " " + quote(script) + " %*\n")
     return "#!/bin/sh\nexec " + " ".join(shlex.quote(str(p)) for p in (python, script)) + ' "$@"\n'
 
 
@@ -246,7 +281,7 @@ def launcher_python():
     except OSError:
         return None
     if windows():
-        match = re.search(r'^"([^"]+)"', text.split("\n", 2)[1] if "\n" in text else "", re.M)
+        match = re.search(r'^"([^"]+)"', text, re.M)
         return match.group(1).replace("%%", "%") if match else None
     match = re.search(r"^exec (.+)$", text, re.M)
     try:
@@ -261,7 +296,7 @@ def connection_state(ident):
     if not chrome_dir():
         return state
     path = manifest_path(ident["host_name"])
-    if windows():
+    if windows() and not packaged():  # a packaged Claude reads its own private registry, not what Chrome reads
         registered = registered_manifest(ident["host_name"])
         if not registered:
             return state
@@ -312,6 +347,7 @@ def plan(ident=None):
         "program_folder": str(connection_dir()),
         "chrome_file": str(manifest_path(ident["host_name"])),
         "registry_key": ("HKEY_CURRENT_USER\\" + registry_key(ident["host_name"])) if windows() else None,
+        "registration_file": str(registration_file()) if windows() and packaged() else None,
         "allowed_extension": f"chrome-extension://{ident['extension_id']}/",
         "replaces_existing": bool(state["manifest"]) and not (state["ours"] and state["origin_ok"]),
         "already_current": state["ours"] and state["origin_ok"] and state["current"],
@@ -322,7 +358,13 @@ def plan(ident=None):
 def describe(steps):
     lines = ["With your OK, I'll set up the connection between Claude and Browser Recipes:",
              f"1. Put the Browser Recipes connection program in {steps['program_folder']}.",
-             (f"2. Add one file Chrome reads, {steps['chrome_file']}, and record where it is in your Windows user "
+             (f"2. Add one file Chrome reads, {steps['chrome_file']}, which lets only the Browser Recipes extension "
+              f"from the Chrome Web Store ({steps['extension_id']}) start that program. Claude runs as a packaged "
+              f"app here, so Windows won't let it record that file in your Windows user settings itself. Instead "
+              f"I'll save a small registration file, {steps['registration_file']}, for you to double-click once: "
+              f"Windows asks you to confirm, then adds {steps['registry_key']}, which is where Chrome looks."
+              if steps.get("registration_file") else
+              f"2. Add one file Chrome reads, {steps['chrome_file']}, and record where it is in your Windows user "
               f"settings ({steps['registry_key']}), which is where Chrome looks. It lets only the Browser Recipes "
               f"extension from the Chrome Web Store ({steps['extension_id']}) start that program."
               if steps.get("registry_key") else
@@ -368,7 +410,7 @@ def connect(ident=None):
     text = json.dumps(manifest, indent=2) + "\n"
     backup = None
     existing = target
-    if windows():  # back up whatever the registry pointed at before, even if it's elsewhere
+    if windows() and not packaged():  # back up whatever the registry pointed at before, even if it's elsewhere
         registered = registered_manifest(ident["host_name"])
         existing = Path(registered) if registered else target
     if existing.exists():
@@ -381,7 +423,12 @@ def connect(ident=None):
             backup = backups / f"{target.stem}-{time.strftime('%Y%m%d-%H%M%S')}.json"
             _atomic_write(backup, old, 0o600)
     _atomic_write(target, text, 0o644)
-    if windows():
+    if windows() and packaged():
+        path = registration_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-16", newline="") as handle:  # regedit wants UTF-16 with CRLF as written
+            handle.write(registration_text(ident["host_name"], target))
+    elif windows():
         register_manifest(ident["host_name"], target)
     _atomic_write(folder / "VERSION.json", json.dumps({
         "fingerprint": bundled_fingerprint(), "bridge_commit": steps["bridge_commit"],
@@ -437,5 +484,10 @@ def assess(cli, recipes=(bridge.RECIPE_ID, bridge.FETCH_RECIPE_ID)):
                 "steps": [("Browser Recipes is installed. " if stage == "connection_missing" else
                            "This Claude extension was updated and its browser connection needs the matching update. ")
                           + "I need your OK to connect Claude to it (connect_browser shows exactly what changes)."]}
+    steps = [ALLOW_PROGRAMS]
+    if windows() and packaged():
+        steps.insert(0, "If you haven't yet: open File Explorer, go to " + str(connection_dir()) + ", double-click "
+                     "\"" + registration_file().name + "\", and click Yes when Windows asks. That tells Chrome where "
+                     "the connection program is. (Claude runs as a packaged app here, so it can't do this itself.)")
     return {"stage": "connection_off", "ready": False, "blocker": False, "store_url": store,
-            "steps": [ALLOW_PROGRAMS], "detail": catalog_error}
+            "steps": steps, "detail": catalog_error}
