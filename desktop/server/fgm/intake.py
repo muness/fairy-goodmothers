@@ -254,9 +254,13 @@ def sync(album_link, tab_id=None, batch=None, bridge_cli=None, progress=None):
     progress = progress or (lambda message: None)
     if not album_link:
         saved = pending_album()
-        if not saved:
+        current = current_album()
+        if saved:
+            album_link, batch = saved["album_link"], batch or saved.get("batch_name")
+        elif current:  # the album already in progress (the saved link is used up by its first sync)
+            album_link = current
+        else:
             raise IntakeError("Please give the shared album link (it starts with https://photos.google.com/share/).")
-        album_link, batch = saved["album_link"], batch or saved.get("batch_name")
     try:
         link = album.parse_link(album_link)
     except album.AlbumError as error:

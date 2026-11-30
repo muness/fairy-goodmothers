@@ -314,7 +314,7 @@ def download_sheet_file(args, ctx):
     except bridge.BridgeError as error:
         if bridge.disconnected(error) or cli is None:
             assessment = onboarding.assess(cli)
-            if not assessment["ready"] and assessment["stage"] != "google_photos_access":
+            if not assessment["ready"] and assessment["stage"] not in ("google_photos_access", "recipes_missing"):
                 return text_result(_setup_text(assessment, "Before I can get the spreadsheet from the browser, "
                                                            "Chrome needs one more thing set up:"),
                                    is_error=bool(assessment.get("blocker")),

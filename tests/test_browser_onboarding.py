@@ -319,6 +319,30 @@ class WindowsSetupTest(Fixture):
             self.assertEqual(result["stage"], "connection_off")
             self.assertIn("double-click", result["steps"][0])
 
+    def test_redirected_appdata_is_detected_by_where_a_test_file_lands(self):
+        local = self.tmp / "AppData" / "Local"
+        self.assertFalse(onboarding.appdata_redirected(local, probe_name="probe-1"), "lands where written")
+        copy = local / "Packages" / "Claude_pzs8sxrjxfjjc" / "LocalCache" / "Local" / "Fairy Goodmothers" / "probe-2"
+        copy.parent.mkdir(parents=True)
+        copy.write_text("probe")  # as Windows would put it for a packaged Claude
+        self.assertTrue(onboarding.appdata_redirected(local, probe_name="probe-2"))
+        self.assertFalse((local / "Fairy Goodmothers" / "probe-2").exists(), "the test file is removed")
+
+    def test_packaged_connection_whose_python_is_in_appdata_is_redone(self):
+        self.chrome()
+        with mock.patch.dict(os.environ, {"FGM_TEST_PACKAGED": "1", "APPDATA": str(self.tmp / "AppData" / "Roaming")}):
+            onboarding.connect()
+            self.assertEqual(self.stage()["stage"], "connection_off")
+            hidden = self.tmp / "AppData" / "Roaming" / "uv" / "python" / "python.exe"
+            hidden.parent.mkdir(parents=True)
+            hidden.write_text("")
+            launcher = onboarding.launcher_path()
+            launcher.write_text(launcher.read_text().replace(sys.executable, str(hidden)))
+            self.assertEqual(self.stage()["stage"], "connection_outdated", "Chrome can't see a Python in AppData")
+            with mock.patch.object(onboarding, "_python", return_value=str(hidden)):
+                with self.assertRaisesRegex(onboarding.SetupError, "inside AppData"):
+                    onboarding.plan()
+
     def test_launcher_escapes_percent_signs(self):
         text = onboarding.launcher_text("C:/Py 100%/python.exe", "C:/x/browser-recipes")
         self.assertIn('"C:/Py 100%%/python.exe"', text)

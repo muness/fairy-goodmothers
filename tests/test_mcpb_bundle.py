@@ -40,7 +40,9 @@ class BundleTest(unittest.TestCase):
 
     def launch(self, data_dir, extra_env=None):
         config = self.manifest["server"]["mcp_config"]
-        variables = {"__dirname": str(self.installed), "user_config.inventory_folder": str(data_dir)}
+        # ${HOME} as Claude fills it in; uv keeps its Python under it (outside AppData, for a packaged Claude).
+        variables = {"__dirname": str(self.installed), "user_config.inventory_folder": str(data_dir),
+                     "HOME": str(Path.home())}
         args = [substitute(a, variables) for a in config["args"]]
         if config["command"] == "uv" and not shutil.which("uv"):
             # What Claude's uv runtime ends up running: the entry point on a Python 3.9+.

@@ -32,7 +32,8 @@ If there is no `check_setup` tool (no Fairy Goodmothers tools at all), the plugi
 | `extension_missing` | Step 2 of 5: add Browser Recipes to Chrome |
 | `connection_missing` or `connection_outdated` | Step 3 of 5: connect Browser Recipes to Claude |
 | `connection_off` | Step 4 of 5: switch the connection on |
-| `google_photos_access` | Step 5 of 5: let Browser Recipes open Google Photos |
+| `recipes_missing` | Step 5 of 5: install the Google Photos recipes, then allow photos.google.com |
+| `google_photos_access` | Step 5 of 5: allow photos.google.com in Browser Recipes |
 | `ready` | Setup is done |
 
 - Give store links exactly as the tool returns them; never make one up.

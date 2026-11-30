@@ -256,6 +256,12 @@ class DesktopServerTest(unittest.TestCase):
         self.assertEqual((result["listed_now"], result["new"], result["known"]), (3, 2, 6))
         self.assertTrue(any("weren't in this listing" in n for n in result["notes"]))
 
+    def test_sync_without_a_link_continues_the_album_in_progress(self):
+        self.sync(self.server())
+        again = self.server().call("sync_album", {})
+        self.assertFalse(again["isError"], text_of(again))
+        self.assertEqual(again["structuredContent"]["known"], 4)
+
     def test_conflicting_readings_are_flagged_not_overwritten(self):
         client = self.server()
         self.sync(client)
@@ -278,11 +284,13 @@ class DesktopServerTest(unittest.TestCase):
         client = self.server("mcp-no-adapters.json")
         result = client.call("sync_album", {"album_link": ALBUM})
         self.assertFalse(result["isError"], "a setup step is guidance, not a failure")
-        self.assertEqual(result["structuredContent"]["stage"], "google_photos_access")
+        # No Google Photos recipes installed at all: install them first, then allow the site.
+        self.assertEqual(result["structuredContent"]["stage"], "recipes_missing")
+        self.assertIn("Community catalog", text_of(result))
         self.assertIn("photos.google.com", text_of(result))
         self.assertTrue((self.data / "pending-album.json").exists(), "the album link is kept for later")
         self.assertFalse((self.data / "albums.json").exists())
-        self.assertIn("google_photos_access", text_of(client.call("check_setup")))
+        self.assertIn("recipes_missing", text_of(client.call("check_setup")))
 
     def test_no_album_tab_is_explained(self):
         result = self.server("mcp-no-album-tab.json").call("sync_album", {"album_link": ALBUM})
@@ -292,7 +300,7 @@ class DesktopServerTest(unittest.TestCase):
     def test_missing_fetch_recipe_is_explained(self):
         client = self.server("mcp-list-only-catalog.json")
         result = client.call("sync_album", {"album_link": ALBUM})
-        self.assertEqual(result["structuredContent"]["stage"], "google_photos_access")
+        self.assertEqual(result["structuredContent"]["stage"], "recipes_missing")
         self.assertIn("chrome://extensions", text_of(result))
 
     def test_missing_browser_recipes_program(self):
