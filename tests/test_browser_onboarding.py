@@ -224,7 +224,8 @@ class WindowsSetupTest(Fixture):
         self.registry = self.tmp / "registry.json"
         extra = {"FGM_TEST_PLATFORM": "win32", "LOCALAPPDATA": str(self.local), "FGM_TEST_REGISTRY": str(self.registry),
                  # A runner (or a developer's PC) may have Chrome installed: look only in the fake folders.
-                 "PROGRAMFILES": str(self.tmp / "Program Files"), "PROGRAMFILES(X86)": str(self.tmp / "Program Files (x86)")}
+                 "PROGRAMFILES": str(self.tmp / "Program Files"), "PROGRAMFILES(X86)": str(self.tmp / "Program Files (x86)"),
+                 "USERPROFILE": str(self.home)}  # what Python's home folder is on real Windows
         self.env.update(extra)
         patch = mock.patch.dict(os.environ, extra)
         patch.start()

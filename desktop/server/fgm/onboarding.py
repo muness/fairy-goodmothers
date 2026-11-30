@@ -399,6 +399,8 @@ def connect(ident=None):
     folder = connection_dir()
     folder.mkdir(parents=True, exist_ok=True)
     os.chmod(folder, 0o700)
+    if windows():  # the host's LOCALAPPDATA (see launcher_text); Browser Recipes makes only its own folder inside
+        bridge.bridge_state_dir().mkdir(parents=True, exist_ok=True)
     for name in HOST_FILES:
         _atomic_write(folder / name, (VENDOR / name).read_text(encoding="utf-8"),
                       0o700 if name == "browser-recipes" else 0o600)

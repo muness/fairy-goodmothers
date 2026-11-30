@@ -61,7 +61,9 @@ def call(cli, command, args):
     cli = [cli] if isinstance(cli, str) else list(cli)
     env = None
     if os.name == "nt":
-        env = {**os.environ, "LOCALAPPDATA": str(bridge_state_dir())}
+        state = bridge_state_dir()
+        state.mkdir(parents=True, exist_ok=True)  # Browser Recipes makes only its own folder inside it
+        env = {**os.environ, "LOCALAPPDATA": str(state)}
     try:
         # stdin=DEVNULL: the client must never read the MCP messages meant for this server.
         done = subprocess.run(cli + [command, json.dumps(args)], capture_output=True, text=True, encoding="utf-8",
