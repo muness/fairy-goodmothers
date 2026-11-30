@@ -1,7 +1,7 @@
 {
   "name": "fairy-goodmothers",
   "displayName": "Fairy Goodmothers Donation Intake",
-  "version": "0.3.9",
+  "version": "0.3.10",
   "description": "Skills and a photo reader for the Fairy Goodmothers donation intake. The tools come from the Fairy Goodmothers Claude Desktop extension (.mcpb), which runs on Python that Claude provides.",
   "author": {
     "name": "Fairy Goodmothers volunteers"

@@ -68,14 +68,39 @@ class EnrichmentUnavailable(Exception):
 
 # --------------------------------------------------------------------------- storage
 
+FOLDER_NAME = "Fairy Goodmothers"
+
+
+def default_folder():
+    return Path.home() / "Documents" / FOLDER_NAME
+
+
+def earlier_folder(chosen):
+    """The progress folder an earlier install used, when the chosen one is a fresh default that holds none.
+
+    The Cowork plugin up to 0.3.8 kept progress in ~/Documents/Fairy Goodmothers. The Desktop extension's default
+    is Claude's own Documents folder, which on Windows can be elsewhere (OneDrive). Only a folder with the default
+    name counts, so a folder the volunteer picked on purpose is never second-guessed.
+    """
+    earlier = default_folder()
+    if chosen.name != FOLDER_NAME or (chosen / "intake.sqlite3").exists():
+        return None
+    try:
+        same = chosen.resolve() == earlier.resolve()
+    except OSError:
+        same = False
+    return earlier if not same and (earlier / "intake.sqlite3").is_file() else None
+
+
 def data_dir():
     configured = os.environ.get("FGM_DATA_DIR", "").strip()
     if configured and not configured.startswith("${"):
-        return Path(configured).expanduser()
+        chosen = Path(configured).expanduser()
+        return earlier_folder(chosen) or chosen
     repo = Path(__file__).resolve().parents[3]
     if (repo / "album-links").is_file():
         return repo / "private"
-    return Path.home() / "Documents" / "Fairy Goodmothers"
+    return default_folder()
 
 
 def private_dir(path):

@@ -238,6 +238,22 @@ def _python():
     return sys.executable
 
 
+def launcher_python():
+    """The interpreter the installed launcher starts, or None if it can't be read."""
+    try:
+        text = launcher_path().read_text(encoding="utf-8")
+    except OSError:
+        return None
+    if windows():
+        match = re.search(r'^"([^"]+)"', text.split("\n", 2)[1] if "\n" in text else "", re.M)
+        return match.group(1).replace("%%", "%") if match else None
+    match = re.search(r"^exec (.+)$", text, re.M)
+    try:
+        return shlex.split(match.group(1))[0] if match else None
+    except ValueError:
+        return None
+
+
 def connection_state(ident):
     """What Chrome would start today, compared with what this extension bundles."""
     state = {"manifest": None, "ours": False, "origin_ok": False, "current": False, "foreign": False}
@@ -262,8 +278,11 @@ def connection_state(ident):
     state["origin_ok"] = expected is not None and manifest.get("allowed_origins") == expected
     try:
         installed = json.loads((connection_dir() / "VERSION.json").read_text(encoding="utf-8"))
+        # The connection keeps working across installs (the Cowork plugin's own server, then the Desktop
+        # extension) as long as the interpreter its launcher names is still there.
+        python = launcher_python()
         state["current"] = (state["ours"] and installed.get("fingerprint") == bundled_fingerprint()
-                            and launcher_path().is_file())
+                            and launcher_path().is_file() and (python is None or os.path.exists(python)))
     except (OSError, ValueError):
         pass
     return state
