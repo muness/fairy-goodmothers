@@ -9,7 +9,10 @@ The ZIP is a standard Claude plugin with .claude-plugin/plugin.json at its root:
     server/..., store-identity.json   the same server files as the Desktop extension (.mcpb), from build-mcpb
 Everything is standard-library Python 3.9+, so nothing else is installed on the volunteer's computer.
 
-    python3 plugin/build-plugin [--out DIR] [--no-validate]
+    python3 plugin/build-plugin [--out DIR] [--tree DIR] [--no-validate]
+
+--tree also writes the same files unpacked into DIR (replacing it). The repository's marketplace
+(.claude-plugin/marketplace.json) installs from that folder, plugins/fairy-goodmothers.
 
 If the `claude` CLI is available, also runs the official `claude plugin validate --strict` on the built plugin.
 """
@@ -77,9 +80,25 @@ def validate_with_official_cli(target):
     print("build-plugin: claude plugin validate --strict: OK", file=sys.stderr)
 
 
+def write_tree(folder):
+    """Write the plugin unpacked, for a marketplace that installs from a folder in this repository."""
+    folder = folder.resolve()
+    staging = folder.with_name(folder.name + ".tmp")
+    shutil.rmtree(staging, ignore_errors=True)
+    for source, name in files():
+        path = staging / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(source.read_bytes())
+        os.chmod(path, 0o755 if name in EXECUTABLE else 0o644)
+    shutil.rmtree(folder, ignore_errors=True)
+    os.replace(staging, folder)
+    return folder
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="build-plugin", description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
+    parser.add_argument("--tree", type=Path, help="Also write the plugin unpacked into this folder (replaced)")
     parser.add_argument("--no-validate", action="store_true", help="Skip `claude plugin validate`")
     options = parser.parse_args(argv)
     manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
@@ -99,7 +118,10 @@ def main(argv=None):
     os.replace(tmp, target)
     if not options.no_validate:
         validate_with_official_cli(target)
-    print(json.dumps({"file": str(target), "bytes": target.stat().st_size, "version": manifest["version"]}))
+    result = {"file": str(target), "bytes": target.stat().st_size, "version": manifest["version"]}
+    if options.tree:
+        result["tree"] = str(write_tree(options.tree))
+    print(json.dumps(result))
     return 0
 
 

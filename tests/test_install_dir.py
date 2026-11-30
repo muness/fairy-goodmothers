@@ -62,6 +62,29 @@ class InstallDirTest(unittest.TestCase):
             self.assertEqual(fresh.read_bytes(), committed.read_bytes(),
                              f"install/{committed.name} is stale: run python3 {builder} --out install")
 
+    def test_marketplace_installs_a_fresh_build_of_the_plugin(self):
+        market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
+        self.assertEqual(market["name"], "fairy-goodmothers")
+        self.assertEqual([p["name"] for p in market["plugins"]], ["fairy-goodmothers"])
+        source = market["plugins"][0]["source"]
+        self.assertTrue(source.startswith("./") and ".." not in source, source)
+        committed = ROOT / source
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "tree"
+            done = subprocess.run([sys.executable, str(ROOT / "plugin" / "build-plugin"), "--no-validate",
+                                   "--out", tmp, "--tree", str(tree)], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            listing = lambda root: sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+            self.assertEqual(listing(committed), listing(tree),
+                             f"{source} is stale: run python3 plugin/build-plugin --out install --tree {source[2:]}")
+            for name in listing(tree):
+                fresh, kept = tree / name, committed / name
+                self.assertEqual(kept.read_bytes(), fresh.read_bytes(), f"{source}/{name} is stale")
+                self.assertEqual(kept.stat().st_mode & 0o111 != 0, fresh.stat().st_mode & 0o111 != 0, name)
+        for path in committed.rglob("*"):
+            if path.is_file():
+                self.assertIsNone(PRIVATE_PATTERNS.search(path.read_bytes().decode("utf-8", "replace")), path)
+
     def test_mcpb_matches_a_fresh_build(self):
         self.assert_matches_fresh_build("desktop/build-mcpb", ".mcpb")
 

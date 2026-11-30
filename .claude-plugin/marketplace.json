@@ -1,0 +1,17 @@
+{
+  "name": "fairy-goodmothers",
+  "owner": {
+    "name": "Fairy Goodmothers volunteers"
+  },
+  "metadata": {
+    "description": "The Fairy Goodmothers donation intake plugin for Claude Cowork."
+  },
+  "plugins": [
+    {
+      "name": "fairy-goodmothers",
+      "source": "./plugins/fairy-goodmothers",
+      "description": "Turn a shared Google Photos album of donated dresses into an inventory workbook, then add the new dresses to the charity's own Excel inventory in Google Drive.",
+      "category": "productivity"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "name": "fairy-goodmothers",
   "displayName": "Fairy Goodmothers Donation Intake",
-  "version": "0.3.2",
+  "version": "0.3.4",
   "description": "Turn a shared Google Photos donation album into a private inventory workbook (Excel) and CSV, one photo at a time, through Browser Recipes in your own signed-in Chrome.",
   "author": {
     "name": "Fairy Goodmothers volunteers"

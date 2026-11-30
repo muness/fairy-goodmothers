@@ -75,7 +75,10 @@ def text_result(text, structured=None, images=(), is_error=False):
         content.append({"type": "image", "data": data, "mimeType": mime})
     result = {"content": content, "isError": is_error}
     if structured is not None:
-        result["structuredContent"] = structured
+        # Some clients (Claude Code among them) show the model only structuredContent when it's present,
+        # so the plain-language text, with its next steps, rides along in it too.
+        result["structuredContent"] = {**structured, "message": text} if isinstance(structured, dict) and \
+            "message" not in structured else structured
     return result
 
 

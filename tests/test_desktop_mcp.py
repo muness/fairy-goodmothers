@@ -20,7 +20,7 @@ from xlsx_support import read as read_xlsx
 FAKES = ROOT / "tests" / "fakes"
 ALBUM = "https://photos.google.com/share/SYNTH-ALBUM-B"
 TOOL_NAMES = ["check_setup", "connect_browser", "sync_album", "list_pending", "view_photo", "save_observation",
-              "review_batch", "build_inventory_csv", "sheet_directions", "list_batches"]
+              "review_batch", "build_inventory_csv", "sheet_directions", "download_sheet_file", "update_sheet_file", "list_batches"]
 
 
 class DesktopServerTest(unittest.TestCase):
@@ -115,12 +115,15 @@ class DesktopServerTest(unittest.TestCase):
         self.assertEqual(len(images_of(shown)), 1)
         self.assertEqual(images_of(shown)[0]["mimeType"], "image/jpeg")
         self.ok(client.call("save_observation", {
-            "position": 1, "decision": "item", "role": "tag", "association": "confirmed",
+            "position": 1, "photo_type": "both_tags", "decision": "item", "role": "tag",
             "inventory_number": "9001", "style": "SYNTH STYLE", "tagged_color": "TEAL", "us_size": "6",
             "retail_id": "000123", "code128_value": "SY0001", "field_sources": {"style": "retail tag"}}))
-        self.do_photo(client, 2, decision="item", item_key="inv-9001", role="overall", association="uncertain",
-                      basis="taken right after the tag photo")
-        self.do_photo(client, 3, decision="no_inventory", note="empty rack")
+        overall = client.call("save_observation", {"position": 2, "decision": "item", "item_key": "inv-9001",
+                                                   "role": "overall"})
+        self.assertTrue(overall["isError"], "a photo without both tags never goes into the inventory")
+        self.assertIn("both the Fairy Goodmothers number tag and the maker's tag", text_of(overall))
+        self.do_photo(client, 2, photo_type="dress_only", note="the dress on a hanger", inventory_number="9001")
+        self.do_photo(client, 3, decision="no_inventory", note="empty rack")  # the earlier name still works
         self.ok(client.call("save_observation", {"position": 4, "decision": "needs_review",
                                                  "note": "two dresses in one shot"}))
         self.assertEqual(self.fetches(), 3)
@@ -128,8 +131,16 @@ class DesktopServerTest(unittest.TestCase):
         review = self.ok(client.call("review_batch"))["structuredContent"]
         self.assertEqual((review["pending"], review["processed"], review["review"]), (0, 3, 1))
         self.assertEqual(review["items"][0]["inventory_number"], "9001")
+        self.assertEqual([p["position"] for p in review["items"][0]["photos"]], [1])
+        self.assertEqual(review["items"][0]["photos"][0]["association"], "confirmed")
+        self.assertEqual([(e["position"], e["photo_type"], e["inventory_number"]) for e in review["not_processable"]],
+                         [(2, "dress_only", "9001"), (3, "other", "")])
+        self.assertIn("Not processable, 2 photo(s)", text_of(client.call("review_batch")))
 
-        built = self.ok(client.call("build_inventory_csv"))["structuredContent"]
+        built_call = self.ok(client.call("build_inventory_csv"))
+        built = built_call["structuredContent"]
+        self.assertIn("photo 2 (dress, no tags, tag 9001: the dress on a hanger)", text_of(built_call))
+        self.assertEqual(len(built["not_processable"]), 2)
         self.assertTrue(built["enriched"])
         self.assertIn("PARTIAL", built["coverage"])  # one photo still needs a person
         path = Path(built["file"])
@@ -142,9 +153,8 @@ class DesktopServerTest(unittest.TestCase):
         self.assertEqual(row["donation_batch"], "test-batch")
         self.assertEqual(row["retail_id"], "000123")
         self.assertEqual(row["tag_photo_url"], ALBUM + "/photo/SYNTH-B1")
-        self.assertEqual(row["overall_photo_url"], ALBUM + "/photo/SYNTH-B2")
-        self.assertEqual(row["photo_links"].split(), [ALBUM + "/photo/SYNTH-B1", ALBUM + "/photo/SYNTH-B2"])
-        self.assertIn("photo 2 (overall) linked by taken right after the tag photo", row["review_note"])
+        self.assertEqual(row["overall_photo_url"], "", "a photo without both tags isn't linked to the dress")
+        self.assertEqual(row["photo_links"].split(), [ALBUM + "/photo/SYNTH-B1"])
         self.assertEqual(row["retailer_product_url"], "https://retailer.example/p/synth style")
         self.assertEqual(list(row)[:12], ["inventory_number", "donation_batch", "style", "tagged_color", "us_size",
                                           "retail_id", "code128_value", "tag_photo_url", "tag_photo_taken",
@@ -153,19 +163,19 @@ class DesktopServerTest(unittest.TestCase):
         self.assertEqual(built["primary_file"], built["workbook"])
         self.assertEqual(Path(built["workbook"]).name, "test-batch-inventory.xlsx")
         self.assertEqual(stat.S_IMODE(Path(built["workbook"]).stat().st_mode), 0o600)
-        self.assertEqual((built["rows_to_check"], built["rows_without_flags"]), (1, 0))
+        self.assertEqual((built["rows_to_check"], built["rows_without_flags"]), (0, 1))
         text = text_of(client.call("build_inventory_csv"))
         self.assertTrue(text.startswith("Inventory workbook (open this): "), text)
         self.assertIn("not a verification", text)
         sheets = read_xlsx(built["workbook"])
         self.assertEqual(sheets["Inventory"]["rows"], [
             ["Tag number", "Brand", "Style", "Tagged color", "US size", "Check", "Photo"],
-            ["9001", sheets["Inventory"]["rows"][1][1], "SYNTH STYLE", "TEAL", "6", "Check", "Tag photo"]])
+            ["9001", sheets["Inventory"]["rows"][1][1], "SYNTH STYLE", "TEAL", "6", "No flags", "Tag photo"]])
         self.assertEqual(sheets["Inventory"]["links"], {"G2": ALBUM + "/photo/SYNTH-B1"})
         meta = sheets["Metadata"]["rows"]
         self.assertEqual(meta[0][3:], list(row))
         self.assertEqual(meta[1][3:], list(row.values()))
-        self.assertEqual(meta[1][1], "photo link not confirmed (photo 2)")
+        self.assertEqual(meta[1][1], "")
         self.assertEqual(built["file"], str(path))  # the CSV API is unchanged
         # Links stay in the private file, never in what Claude is told.
         self.assertNotIn("photos.google.com/share", "".join(client.raw_stdout))
@@ -173,7 +183,7 @@ class DesktopServerTest(unittest.TestCase):
     def test_fetch_counts_first_run_resume_second_run_and_forced_retry(self):
         client = self.server()
         self.sync(client)
-        self.do_photo(client, 1, decision="item", inventory_number="9001", role="tag", association="confirmed")
+        self.do_photo(client, 1, photo_type="both_tags", decision="item", inventory_number="9001", role="tag", association="confirmed")
         self.ok(client.call("view_photo", {"position": 2}))
         self.ok(client.call("view_photo", {"position": 2}))  # seeing it again reuses the download
         client.close()
@@ -249,15 +259,15 @@ class DesktopServerTest(unittest.TestCase):
     def test_conflicting_readings_are_flagged_not_overwritten(self):
         client = self.server()
         self.sync(client)
-        self.do_photo(client, 1, decision="item", inventory_number="9001", us_size="6", role="tag",
-                      association="confirmed")
-        self.do_photo(client, 2, decision="item", item_key="inv-9001", us_size="8", role="tag",
-                      association="confirmed")
+        self.do_photo(client, 1, photo_type="both_tags", inventory_number="9001", us_size="6")
+        self.do_photo(client, 2, photo_type="both_tags", decision="item", item_key="inv-9001", us_size="8",
+                      role="tag", association="confirmed")
         item = self.ok(client.call("review_batch"))["structuredContent"]["items"][0]
         self.assertEqual(item["us_size"], "6")
         self.assertEqual(item["conflicts"], ["us_size: '6' vs '8' (photo 2)"])
-        self.ok(client.call("save_observation", {"position": 2, "decision": "item", "item_key": "inv-9001",
-                                                 "us_size": "6", "role": "tag", "association": "confirmed",
+        self.ok(client.call("save_observation", {"position": 2, "photo_type": "both_tags", "decision": "item",
+                                                 "item_key": "inv-9001", "us_size": "6", "role": "tag",
+                                                 "association": "confirmed",
                                                  "corrected_by_volunteer": True}))
         item = self.ok(client.call("review_batch"))["structuredContent"]["items"][0]
         self.assertEqual(item["conflicts"], [])
@@ -308,7 +318,7 @@ class DesktopServerTest(unittest.TestCase):
 
     def _one_item(self, client):
         self.sync(client)
-        self.do_photo(client, 1, decision="item", inventory_number="9001", style="SYNTH", role="tag",
+        self.do_photo(client, 1, photo_type="both_tags", decision="item", inventory_number="9001", style="SYNTH", role="tag",
                       association="confirmed")
 
     def test_enrichment_cannot_change_observed_values(self):
