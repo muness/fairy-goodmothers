@@ -36,7 +36,7 @@ If there is no `check_setup` tool (no Fairy Goodmothers tools at all), the plugi
 | `ready` | Setup is done |
 
 - Give store links exactly as the tool returns them; never make one up.
-- For the connection step, call `connect_browser` without `confirm`, explain what it shows in plain words, and call it with `confirm=true` only after she says yes.
+- For the connection step, call `connect_browser` without `confirm`, explain what it shows in plain words, and call it with `confirm=true` only after she says yes. On some Windows PCs it then saves a small registration file for her to double-click: walk her through that (open File Explorer, go to the folder it names, double-click the file, click Yes), then turn the Browser Recipes switch off and on.
 - Never change Chrome's or Browser Recipes' settings for her. She clicks every switch and Allow herself.
 - After each step, wait for her to say it's done, then call `check_setup` again.
 - `publisher_pending`: say plainly that Browser Recipes is still waiting for the Chrome Web Store to approve it, that nothing is wrong on her computer, and that she can come back when it's approved. Stop there. There is no workaround.

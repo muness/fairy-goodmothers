@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+from pathlib import Path
 import sys
 from datetime import datetime
 from urllib.parse import urlparse
@@ -49,12 +50,24 @@ def find_cli(configured=None):
     return None
 
 
+def bridge_state_dir():
+    """Windows: where the Browser Recipes host and client keep the key they find each other by. The connection's
+    launcher sets LOCALAPPDATA to this folder for the host, and call() does for the client, because a packaged Claude
+    sees a private copy of the real LOCALAPPDATA and the two would never meet."""
+    return Path(os.path.expanduser("~")) / ".fairy-goodmothers" / "bridge"
+
+
 def call(cli, command, args):
     cli = [cli] if isinstance(cli, str) else list(cli)
+    env = None
+    if os.name == "nt":
+        state = bridge_state_dir()
+        state.mkdir(parents=True, exist_ok=True)  # Browser Recipes makes only its own folder inside it
+        env = {**os.environ, "LOCALAPPDATA": str(state)}
     try:
         # stdin=DEVNULL: the client must never read the MCP messages meant for this server.
         done = subprocess.run(cli + [command, json.dumps(args)], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+                              errors="replace", timeout=TIMEOUT, stdin=subprocess.DEVNULL, env=env)
     except FileNotFoundError:
         raise BridgeError(f"Browser Recipes program not found: {cli[-1]}")
     except subprocess.TimeoutExpired:

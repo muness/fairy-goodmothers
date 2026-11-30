@@ -224,7 +224,8 @@ class WindowsSetupTest(Fixture):
         self.registry = self.tmp / "registry.json"
         extra = {"FGM_TEST_PLATFORM": "win32", "LOCALAPPDATA": str(self.local), "FGM_TEST_REGISTRY": str(self.registry),
                  # A runner (or a developer's PC) may have Chrome installed: look only in the fake folders.
-                 "PROGRAMFILES": str(self.tmp / "Program Files"), "PROGRAMFILES(X86)": str(self.tmp / "Program Files (x86)")}
+                 "PROGRAMFILES": str(self.tmp / "Program Files"), "PROGRAMFILES(X86)": str(self.tmp / "Program Files (x86)"),
+                 "USERPROFILE": str(self.home)}  # what Python's home folder is on real Windows
         self.env.update(extra)
         patch = mock.patch.dict(os.environ, extra)
         patch.start()
@@ -260,13 +261,15 @@ class WindowsSetupTest(Fixture):
         self.assertIn("Windows user settings", onboarding.describe(steps))
         self.assertIsNone(self.registered(), "planning writes nothing")
         onboarding.connect()
-        folder = self.local / "Fairy Goodmothers" / "browser-connection"
+        folder = self.home / ".fairy-goodmothers" / "browser-connection"  # outside AppData
         self.assertEqual(Path(self.registered()), folder / f"{HOST}.json")
         manifest = json.loads((folder / f"{HOST}.json").read_text())
         self.assertEqual(manifest["allowed_origins"], [f"chrome-extension://{EXT_ID}/"])
         self.assertEqual(Path(manifest["path"]), folder / "native-host.bat")
         launcher = (folder / "native-host.bat").read_text()
         self.assertTrue(launcher.startswith("@echo off"))
+        self.assertIn('set "LOCALAPPDATA=' + str(self.home / ".fairy-goodmothers" / "bridge") + '"', launcher)
+        self.assertFalse((folder / "Connect Browser Recipes to Claude.reg").exists(), "not packaged: registry written")
         self.assertIn('"' + str(folder / "browser-recipes") + '" %*', launcher)
         self.assertFalse((base / "NativeMessagingHosts").exists(), "nothing is written under Chrome's folder")
         self.assertEqual(self.stage()["stage"], "connection_off")
@@ -296,6 +299,25 @@ class WindowsSetupTest(Fixture):
         launcher.write_text(launcher.read_text().replace(sys.executable, str(self.tmp / "gone" / "python.exe")))
         self.assertEqual(onboarding.launcher_python(), str(self.tmp / "gone" / "python.exe"))
         self.assertEqual(self.stage()["stage"], "connection_outdated")
+
+    def test_packaged_claude_gets_a_registration_file_to_double_click(self):
+        self.chrome()
+        with mock.patch.dict(os.environ, {"FGM_TEST_PACKAGED": "1"}):
+            steps = onboarding.plan()
+            self.assertIn("double-click", onboarding.describe(steps))
+            onboarding.connect()
+            self.assertIsNone(self.registered(), "a packaged Claude's registry writes would stay private: none made")
+            folder = self.home / ".fairy-goodmothers" / "browser-connection"
+            reg = (folder / "Connect Browser Recipes to Claude.reg").read_bytes()
+            self.assertTrue(reg.startswith(b"\xff\xfe"), "UTF-16 with a byte-order mark, as regedit expects")
+            text = reg.decode("utf-16")
+            self.assertTrue(text.startswith("Windows Registry Editor Version 5.00\r\n"))
+            self.assertIn("[HKEY_CURRENT_USER\\Software\\Google\\Chrome\\NativeMessagingHosts\\" + HOST + "]", text)
+            self.assertIn('@="' + str(folder / f"{HOST}.json").replace("\\", "\\\\") + '"', text)
+            # Its own registry view can't tell whether she double-clicked, so it relies on the files and asks.
+            result = self.stage()
+            self.assertEqual(result["stage"], "connection_off")
+            self.assertIn("double-click", result["steps"][0])
 
     def test_launcher_escapes_percent_signs(self):
         text = onboarding.launcher_text("C:/Py 100%/python.exe", "C:/x/browser-recipes")
@@ -480,7 +502,7 @@ class RealWindowsTest(unittest.TestCase):
         self.local = self.tmp / "AppData" / "Local"
         self.identity = identity(self.tmp / "identity.json", native_host_name=self.HOST)
         self.env = {"LOCALAPPDATA": str(self.local), "FGM_STORE_IDENTITY": str(self.identity),
-                    "FGM_DATA_DIR": str(self.tmp / "inventory")}
+                    "FGM_DATA_DIR": str(self.tmp / "inventory"), "USERPROFILE": str(self.tmp / "home")}
         patch = mock.patch.dict(os.environ, self.env)
         patch.start()
         self.addCleanup(patch.stop)
@@ -507,6 +529,17 @@ class RealWindowsTest(unittest.TestCase):
         self.assertIn("Bridge disconnected", done.stdout + done.stderr)
 
     def test_registry_launcher_and_pipe_carry_a_session(self):
+        self._session()
+
+    def test_packaged_claude_registration_file_carries_a_session(self):
+        # As under a packaged Claude: setup saves a .reg file instead of writing the registry; `reg import` does
+        # what her double-click does, outside the package.
+        self.env["FGM_TEST_PACKAGED"] = "1"
+        self._session(register=lambda: subprocess.run(
+            ["reg", "import", str(Path(self.env["USERPROFILE"]) / ".fairy-goodmothers" / "browser-connection"
+                                  / "Connect Browser Recipes to Claude.reg")], check=True, capture_output=True))
+
+    def _session(self, register=None):
         import winreg
         client = McpStdioClient(env=self.env)
         self.addCleanup(client.close)
@@ -518,6 +551,8 @@ class RealWindowsTest(unittest.TestCase):
         self.assertEqual(first["structuredContent"]["stage"], "connection_missing", text_of(first))
         connected = client.call("connect_browser", {"confirm": True})
         self.assertEqual(connected["structuredContent"]["status"], "connected", text_of(connected))
+        if register:
+            register()
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, onboarding.registry_key(self.HOST)) as key:
             registered = Path(winreg.QueryValueEx(key, "")[0])
         manifest = json.loads(registered.read_text())
