@@ -43,7 +43,16 @@ DETAIL_COLUMNS = ("item_key", "photo_links", "tag_photo_positions", "overall_pho
                   "observation_note")
 ROLES = ("tag", "overall", "detail", "other")
 ASSOCIATIONS = ("confirmed", "uncertain")
-DECISIONS = ("item", "no_inventory", "needs_review")
+# What a photo shows decides its route. Only a photo with both the Fairy Goodmothers number tag and the maker's
+# tag goes into the inventory; every other kind is listed for the volunteer as not processable.
+PHOTO_TYPES = ("both_tags", "inventory_tag_only", "maker_tag_only", "dress_only", "other")
+PHOTO_TYPE_TEXT = {"both_tags": "both tags", "inventory_tag_only": "Fairy Goodmothers tag only",
+                   "maker_tag_only": "maker's tag only", "dress_only": "dress, no tags", "other": "no dress tags"}
+DECISIONS = ("item", "not_processable", "needs_review")
+STORED_DECISION = {"not_processable": "no_inventory"}  # the progress database's name for it
+ONLY_BOTH_TAGS = ("Only a photo that shows both the Fairy Goodmothers number tag and the maker's tag goes into the "
+                  "inventory. Save this one with its photo_type and decision 'not_processable', or 'needs_review' "
+                  "if a person must decide.")
 LISTING_CAP = 500  # the list recipe returns at most this many photos per read
 VIEW_EDGE = 1568    # longest edge sent to Claude
 KEY_PATTERN = re.compile(r"[^A-Za-z0-9._-]+")
@@ -411,10 +420,21 @@ def observe(album_id, args, corrected=False):
     """Save what was seen in one photo. The photo is marked done in the same transaction (save_decision)."""
     st = state()
     record, _photos = _photo(album_id, args.get("photo_id"), args.get("position"))
+    photo_type = args.get("photo_type")
+    if photo_type is not None and photo_type not in PHOTO_TYPES:
+        raise IntakeError(f"photo_type must be one of {', '.join(PHOTO_TYPES)}.")
     decision = args.get("decision")
+    if decision == "no_inventory":  # the earlier name
+        decision = "not_processable"
+    if decision is None:
+        decision = "item" if photo_type == "both_tags" else "not_processable"
     if decision not in DECISIONS:
-        raise IntakeError("decision must be 'item' (the photo shows a dress or its tags), 'no_inventory' (no dress "
-                          "or tag to record) or 'needs_review' (a person must decide).")
+        raise IntakeError("decision must be 'item' (the photo shows both tags), 'not_processable' (any other photo) "
+                          "or 'needs_review' (a person must decide).")
+    if decision == "item" and photo_type != "both_tags" and not corrected:
+        raise IntakeError(ONLY_BOTH_TAGS)
+    if decision == "not_processable" and photo_type == "both_tags":
+        raise IntakeError("A photo that shows both tags is an 'item', or 'needs_review' if a person must decide.")
     if decision != "needs_review" and not corrected and not st.cached(album_id, record["photo_id"]):
         raise IntakeError(f"Photo {pos(record)} hasn't been looked at yet. View it with view_photo first, "
                           "or save decision 'needs_review' if it can't be loaded.")
@@ -433,12 +453,14 @@ def observe(album_id, args, corrected=False):
         "other_observations": {re.sub(r"[^a-z0-9]+", "_", str(k).lower()).strip("_")[:40]: _clean(v)
                                for k, v in other.items() if _clean(v)},
         "note": _clean(args.get("note")),
+        "photo_type": photo_type or ("other" if decision == "not_processable" else None),
         "position_when_saved": pos(record),
         "saved_at": _now(),
     }
     if decision == "item" or (decision == "needs_review" and (args.get("item_key") or fields.get("inventory_number"))):
         role = args.get("role", "tag" if fields else "overall")
-        association = args.get("association", "uncertain")
+        shows_number = photo_type == "both_tags" and fields.get("inventory_number")
+        association = args.get("association", "confirmed" if shows_number else "uncertain")
         if role not in ROLES:
             raise IntakeError(f"role must be one of {', '.join(ROLES)}.")
         if association not in ASSOCIATIONS:
@@ -448,7 +470,7 @@ def observe(album_id, args, corrected=False):
     if corrected:
         observation["corrected_by_volunteer"] = True
     try:
-        st.save_decision(album_id, record["photo_id"], decision, observation,
+        st.save_decision(album_id, record["photo_id"], STORED_DECISION.get(decision, decision), observation,
                          source="user" if corrected else "agent")
     except _lease_lost() as error:  # noqa: B030 — tuple of exception classes from the state module
         raise IntakeError(f"Another Claude session is working on photo {pos(record)} right now ({error}). "
@@ -548,8 +570,21 @@ def review(album_id):
             "failed_downloads": [{"position": pos(p), "attempts": p.get("attempts"),
                                   "last_error": p.get("last_error")} for p in photos
                                  if p["status"] == "pending" and p.get("attempts")],
-            "no_inventory_positions": [pos(p) for p in photos if p.get("decision") == "no_inventory"],
+            "not_processable": not_processable(photos),
             "warnings": warnings}
+
+
+def not_processable(photos):
+    """Photos routed away from the inventory, with what they show, for the volunteer's list."""
+    listed = []
+    for p in sorted((p for p in photos if p.get("decision") == STORED_DECISION["not_processable"]),
+                    key=lambda p: pos(p) or 10 ** 6):
+        obs = p.get("observation") or {}
+        kind = obs.get("photo_type") or "other"
+        listed.append({"position": pos(p), "photo_type": kind, "shows": PHOTO_TYPE_TEXT.get(kind, kind),
+                       "inventory_number": (obs.get("fields") or {}).get("inventory_number", ""),
+                       "note": obs.get("note", "")})
+    return listed
 
 
 def inventory_rows(album_id):
@@ -731,7 +766,8 @@ def build(album_id, enrich=True, wait_seconds=45, progress=None):
               "photos_known": tally["known"], "photos_pending": tally["pending"], "photos_needing_review":
               tally["review"], "photos_done": tally["processed"],
               "coverage": ("all known photos decided" if complete else "PARTIAL: some known photos are not decided"),
-              "listing_complete": "unknown (only the photos the browser had loaded are known)"}
+              "listing_complete": "unknown (only the photos the browser had loaded are known)",
+              "not_processable": not_processable(state().photos(album_id))}
     if not enrich:
         result.update(status="done", file=result["observed_file"], enriched=False, columns=len(columns))
         return _with_workbook(result, folder / f"{name}-observed.xlsx", rows, columns, tally)
@@ -782,31 +818,33 @@ def build(album_id, enrich=True, wait_seconds=45, progress=None):
 # --------------------------------------------------------------------------- Google Sheets directions
 
 SHEET_DIRECTIONS_TEMPLATE = """\
-# Google Sheets directions for donation inventory
+# Inventory spreadsheet directions
 
-These are the inventory coordinator's own directions. Edit this file whenever the spreadsheet changes:
-Claude reads it each time you ask it to update the Sheet. (Claude uses its Google Sheets connector for
-the changes; the inventory CSV on this computer stays the source.)
+These are your own directions for putting new dresses into the charity's inventory spreadsheet.
+Claude reads them every time and follows them. Edit them whenever the spreadsheet changes.
 
-## What to do when I ask to sync a donation
+## The spreadsheet (from earlier runs on the charity's file)
 
-When I ask to sync a donation, use the Sheet and tab I give you. Match on the dress tag in the
-Inventory Number column. If more than one row matches, put the dress on my review list. Add missing
-dresses, fill empty product fields on matching rows, and preserve formulas, volunteer notes, and
-existing values. Show me the proposed additions and conflicts before applying them.
+- File: the Excel file "Copy of FG Dress Inventory as of 10-31-2026" in Google Drive. Claude downloads
+  it unconverted, writes an updated copy, and you upload that copy with Manage versions, Upload new version.
+- Tab: 2023-26 Dress Inventory
+- Tag number column (the key): Inv Number
+- Size: column B, written "Size (B)". The tab has two columns headed "Size"; column I is part of a small
+  summary table beside the data, so nothing is ever written there.
+- What Claude writes: Inv Number and Size (B) for new dresses, and a blank Size (B) in rows that
+  already exist. Nothing else: no colors, year or source.
+- Only the 2023-26 tab is checked for dresses already there, not the Removed tabs.
+- No photo links in the spreadsheet.
 
-## Decide before the first sync (fill these in)
+## Still to decide (Claude asks once; tell it to write your answer here)
 
-- Sheet and tab:
-- Do we ever reuse dress numbers? Is a season or batch part of the key?
-- Column mapping (CSV column -> Sheet header):
-- Columns Claude may fill:
-- Who should see photo links (leave them out of the Sheet if unsure):
+- Are dress numbers ever reused (and is a season or batch part of the key)?
 
-## Notes
+## Always
 
-- A failed write can be retried from the saved inventory CSV without looking at the photos again.
-- Rows marked in review_note need a person before they go into the Sheet.
+- If a tag number matches more than one row, it goes on your review list. Existing values, formulas
+  and notes are never changed. Claude shows you every addition and conflict before writing.
+- Dresses marked Check stay out until a person has looked at them.
 """
 
 

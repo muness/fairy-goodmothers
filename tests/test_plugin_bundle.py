@@ -59,7 +59,8 @@ class PluginBundleTest(unittest.TestCase):
     def test_layout_has_skills_agent_server_and_no_private_files(self):
         names = set(zipfile.ZipFile(self.bundle).namelist())
         for name in (".claude-plugin/plugin.json", "README.md", "LICENSE", "store-identity.json",
-                     "skills/inventory/SKILL.md", "skills/update-sheet/SKILL.md", "agents/photo-reader.md",
+                     "skills/inventory/SKILL.md", "skills/update-sheet/SKILL.md", "skills/get-started/SKILL.md",
+                     "agents/photo-reader.md",
                      "server/fgm_server.py", "server/incremental_state.py", "server/enrichment.py",
                      "server/fgm/tools.py", "server/vendor/browser_recipes/browser-recipes"):
             self.assertIn(name, names)
@@ -75,7 +76,7 @@ class PluginBundleTest(unittest.TestCase):
         self.assertEqual(args, ["${CLAUDE_PLUGIN_ROOT}/server/fgm_server.py"])
 
     def test_skills_and_agent_have_names_and_trigger_descriptions(self):
-        for skill in ("inventory", "update-sheet"):
+        for skill in ("get-started", "inventory", "update-sheet"):
             meta = frontmatter(self.installed / "skills" / skill / "SKILL.md")
             self.assertEqual(meta["name"].strip(), skill)
             self.assertGreater(len(meta["description"].strip()), 60)
@@ -97,6 +98,16 @@ class PluginBundleTest(unittest.TestCase):
                                                                    "check", "connect", "sheet"}}
         self.assertEqual(tool_like - known - columns, set())
 
+    def test_get_started_names_only_real_setup_stages(self):
+        source = (ROOT / "desktop" / "server" / "fgm" / "onboarding.py").read_text(encoding="utf-8")
+        source += (ROOT / "desktop" / "server" / "fgm" / "tools.py").read_text(encoding="utf-8")
+        skill = (self.installed / "skills" / "get-started" / "SKILL.md").read_text(encoding="utf-8")
+        stages = set(re.findall(r"`([a-z]+(?:_[a-z]+)+)`", skill)) - {"check_setup", "connect_browser"}
+        self.assertTrue(stages)
+        for stage in stages:
+            self.assertIn(f'"{stage}"', source, f"get-started names a stage the server never reports: {stage}")
+        self.assertIn('"ready"', source)
+
     def test_installed_server_runs_one_photo_end_to_end(self):
         data = self.tmp / "inventory-p"
         client = self.launch(data, {"BROWSER_RECIPES_BIN": str(FAKE_BRIDGE),
@@ -109,7 +120,7 @@ class PluginBundleTest(unittest.TestCase):
         shown = client.call("view_photo", {"position": 1})
         self.assertFalse(shown["isError"], text_of(shown))
         self.assertEqual(len(images_of(shown)), 1)
-        saved = client.call("save_observation", {"position": 1, "decision": "item", "inventory_number": "7001",
+        saved = client.call("save_observation", {"position": 1, "photo_type": "both_tags", "decision": "item", "inventory_number": "7001",
                                                  "role": "tag", "association": "confirmed"})
         self.assertFalse(saved["isError"], text_of(saved))
         built = client.call("build_inventory_csv", {"enrich": False})

@@ -28,13 +28,16 @@ Workflow once ready:
 earlier work is kept.
 2. list_pending, then for each pending photo: view_photo (zoom in to read small tag text), then save_observation \
 right away, before viewing the next photo. A photo counts as done only once its observation is saved.
-   - decision "item": the photo shows a donated dress or its tags. Give the printed values you can read \
-(inventory_number, style, tagged_color, us_size, retail_id, code128_value, tag_qr_url) and the item_key that ties \
-photos of the same dress together (defaults to the inventory number). role: tag / overall / detail / other. \
-association "confirmed" only when this photo itself shows that item's inventory number or tag; otherwise \
-"uncertain" with a short basis such as "taken right after the tag photo, same fabric".
-   - decision "no_inventory": nothing to record (e.g. a rack or a blurry duplicate). Say why in note.
-   - decision "needs_review": a person has to decide (two dresses in one shot, unreadable tag, photo won't load).
+   Every photo gets a photo_type, and the type decides its route:
+   - photo_type "both_tags": the Fairy Goodmothers number tag and the maker's (retail) tag are both in the photo. \
+Only these go into the inventory, with decision "item". Give the printed values you can read (inventory_number, \
+style, tagged_color, us_size, retail_id, code128_value, tag_qr_url); the item_key defaults to the inventory number.
+   - Any other photo is not processable: "inventory_tag_only", "maker_tag_only", "dress_only" (a dress, a rack, \
+no readable tag) or "other". Save it with decision "not_processable" and a short note; if a Fairy Goodmothers \
+number is visible, give inventory_number so the volunteer can find that dress. Nothing from it goes into the \
+inventory. Tell the volunteer which photos weren't processable and why; that is the expected route, not an error.
+   - decision "needs_review": a person has to decide (two dresses in one shot, a tag too damaged to read, the photo \
+won't load).
    Never guess or invent a value; leave it blank, list doubtful readings in uncertain_fields and illegible ones in \
 unreadable_fields.
    Where the Fairy Goodmothers plugin's photo-reader agent is available (Cowork), follow its inventory skill \
@@ -407,6 +410,17 @@ def save_observation(args, ctx):
                                                     "item_key": observation.get("item_key"), **tally})
 
 
+def _not_processable_lines(entries, shown=40):
+    """Tell the volunteer which photos weren't processable and what they show."""
+    if not entries:
+        return []
+    parts = [f"photo {e['position']} ({e['shows']}" + (f", tag {e['inventory_number']}" if e["inventory_number"] else "")
+             + (f": {e['note']}" if e["note"] else "") + ")" for e in entries[:shown]]
+    more = f", and {len(entries) - shown} more" if len(entries) > shown else ""
+    return [f"Not processable, {len(entries)} photo(s): only photos showing both the Fairy Goodmothers tag and the "
+            f"maker's tag go into the inventory. " + ", ".join(parts) + more + "."]
+
+
 @_guard
 def review_batch(args, ctx):
     report = intake.review(_album(args))
@@ -426,6 +440,7 @@ def review_batch(args, ctx):
     if report["needs_review"]:
         lines.append("Need a person: " + ", ".join(f"photo {r['position']}" + (f" ({r['note']})" if r["note"] else "")
                                                   for r in report["needs_review"]))
+    lines += _not_processable_lines(report["not_processable"])
     if report["failed_downloads"]:
         lines.append("Failed to load (still to do): " + ", ".join(f"photo {r['position']}"
                                                                  for r in report["failed_downloads"]))
@@ -451,6 +466,7 @@ def build_inventory_csv(args, ctx):
              f"Photos: {result['photos_done']} done, {result['photos_pending']} to do, "
              f"{result['photos_needing_review']} need review — {result['coverage']}.",
              "The photo list covers only photos the browser had loaded when synced."]
+    text += _not_processable_lines(result.get("not_processable", []))
     if result.get("enriched"):
         text.append(f"Retailer lookup added {result['retailer_columns_added']} column(s).")
         for column, tallies in result.get("retailer_status_counts", {}).items():
@@ -535,11 +551,16 @@ TOOLS = [
     Tool("save_observation", "Save what a photo shows",
          "Save the decision and readings for one photo. This is what marks the photo done; save right after "
          "viewing it.",
-         {"type": "object", "required": ["decision"], "properties": {
+         {"type": "object", "properties": {
              **_PHOTO,
+             "photo_type": {"type": "string", "enum": list(intake.PHOTO_TYPES),
+                            "description": "What the photo shows; it decides the route. both_tags: the Fairy "
+                                           "Goodmothers number tag and the maker's tag are both visible, the only "
+                                           "kind that goes into the inventory. Anything else (one tag only, a "
+                                           "dress or rack, other) is not processable. Defaults to other."},
              "decision": {"type": "string", "enum": list(intake.DECISIONS),
-                          "description": "item: shows a donated dress or its tags. no_inventory: nothing to "
-                                         "record. needs_review: a person must decide."},
+                          "description": "item: a both_tags photo. not_processable: any other photo (the default "
+                                         "for them). needs_review: a person must decide."},
              "item_key": {"type": "string", "description": "Ties photos of the same dress together. Defaults to "
                                                            "the inventory number; reuse it for the dress's other "
                                                            "photos."},

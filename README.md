@@ -45,12 +45,12 @@ Or pick **Catalog a donation album** from the **+** menu. Claude:
 
 1. **Syncs the album** (`sync_album`). It asks the browser for the photo list: photo IDs, links, and taken times only. Nothing is downloaded. New photos join the to-do list, and photos already done stay done.
 2. **Goes through the photos still to do** (`list_pending`, `view_photo`, `save_observation`). The browser fetches **one** photo at a time, at most 2048 px, through the volunteer's own session. Claude reads the tags, zooming in when needed, and saves its decision before it moves on:
-   - `item`: the photo shows a donated dress or its tags. Claude saves the printed values (inventory number, style, tagged color, US size, retail ID, barcode text, QR link when readable) and which dress the photo belongs to. A photo link is `confirmed` only when the photo itself shows that dress's number or tag. Otherwise it's `uncertain`, with the reason.
-   - `no_inventory`: nothing to record.
+   - `item`: a `both_tags` photo, showing the Fairy Goodmothers number tag and the maker's tag together. Claude saves the printed values (inventory number, style, tagged color, US size, retail ID, barcode text, QR link when readable). Only these photos go into the inventory.
+   - `not_processable`: any other photo (`inventory_tag_only`, `maker_tag_only`, `dress_only` or `other`). It's saved with its type and a note, and listed for the volunteer with what it shows. Older saves called this `no_inventory`.
    - `needs_review`: a person must decide.
 
    A photo is marked done only once its decision is saved. A photo that fails to load stays on the to-do list with the error, and it's tried again later, never skipped.
-3. **Builds the workbook and CSV** (`review_batch`, `build_inventory_csv`). Every row comes from everything saved so far, across chats, with the photo links and the retailer lookup from `enrichment.py`. Claude gives the workbook's path first, then the CSV's. It also says how many rows say Check and how many photos are done, still to do, or waiting for a person.
+3. **Builds the workbook and CSV** (`review_batch`, `build_inventory_csv`). Every row comes from everything saved so far, across chats, with the photo links and the retailer lookup from `enrichment.py`. Claude gives the workbook's path first, then the CSV's. It also says how many rows say Check and how many photos are done, still to do, or waiting for a person, and lists the photos that weren't processable.
 
 To continue later, say "continue the donation album". Claude only looks at the photos still to do. A second pass over a finished album fetches nothing.
 
@@ -118,15 +118,17 @@ Set `"env": {"FGM_DATA_DIR": "/some/folder"}` to use another folder. To use a se
 
 ## Claude Cowork plugin
 
-`install/fairy-goodmothers-plugin-<version>.zip` is a standard Claude plugin for Cowork. Upload it in **Customize → Plugins → Add → Upload plugin**. It runs the same server files as the `.mcpb` with `python3 ${CLAUDE_PLUGIN_ROOT}/server/fgm_server.py`, and keeps progress in the same default folder (`Documents/Fairy Goodmothers`). Cowork doesn't prompt for plugin options, so the folder's default is what it uses. Install the plugin **or** the extension, not both: Cowork also loads Desktop extensions. [install/README.md](install/README.md) explains what Anthropic documents about Cowork, and what's verified only in the Claude Code CLI.
+This repository is also a plugin marketplace (`.claude-plugin/marketplace.json`). In Cowork, **Customize → Plugins → Add marketplace** with `muness/fairy-goodmothers` installs the plugin from `plugins/fairy-goodmothers/`, the built plugin unpacked; Cowork reads the default branch. `install/fairy-goodmothers-plugin-<version>.zip` is the same plugin as one file: upload it in **Customize → Plugins → Add → Upload plugin**. It runs the same server files as the `.mcpb` with `python3 ${CLAUDE_PLUGIN_ROOT}/server/fgm_server.py`, and keeps progress in the same default folder (`Documents/Fairy Goodmothers`). Cowork doesn't prompt for plugin options, so the folder's default is what it uses. Install the plugin **or** the extension, not both: Cowork also loads Desktop extensions. [install/README.md](install/README.md) explains what Anthropic documents about Cowork, and what's verified only in the Claude Code CLI.
 
+- `skills/get-started`: the first-run guide. A short welcome, the both-tags photo habit, browser setup as "Step N of 5" from `check_setup`'s stage, then the first album.
 - `skills/inventory`: the volunteer's step-by-step workflow, ending with the workbook path, then the CSV path.
 - `agents/photo-reader.md` (`model: haiku`, allowed only `view_photo`): views one pending photo and returns a compact JSON observation. The main conversation saves it with `save_observation` before sending the next photo, so each photo is fetched once and the main conversation never sees the image. If the reader isn't available, the skill views photos directly.
+- Photo types: every saved photo has a `photo_type`, and it decides the route. Only `both_tags` photos (the Fairy Goodmothers number tag and the maker's tag in one shot) go into the inventory. `inventory_tag_only`, `maker_tag_only`, `dress_only` and `other` photos are saved as not processable and listed for the volunteer by `review_batch` and `build_inventory_csv`, with what each shows. Earlier saves keep their old routing.
 - `skills/update-sheet` (`context: fork`, `model: sonnet`): optional. It follows the volunteer's own `Google Sheets directions.md`. In Claude Code it runs as a forked helper on Sonnet that downloads her file and plans the update, then hands the plan and the exact write call back to the main conversation, which asks her and writes the copy. Cowork's support for `context: fork` and `model` isn't documented; if it runs the skill inline on her chosen model, the same steps still work, with Claude asking her directly.
 
 ```sh
 python3 plugin/build-plugin                 # → dist/fairy-goodmothers-plugin-<version>.zip (runs claude plugin validate --strict)
-python3 plugin/build-plugin --out install   # refresh the committed plugin
+python3 plugin/build-plugin --out install --tree plugins/fairy-goodmothers   # refresh the committed plugin and the marketplace copy
 ```
 
 To try it with the Claude Code CLI: `claude --plugin-dir install/fairy-goodmothers-plugin-<version>.zip`.

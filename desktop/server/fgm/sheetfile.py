@@ -313,8 +313,12 @@ def plan(book, sheet_name, key_header, columns, rows, fill_headers=None, include
                                  ", ".join(c[0][1] for c in headers.values()) + ".")
         if len(found) > 1:
             options = " or ".join(f"'{label} ({col_letters(c)})'" for c, _ in found)
+            counts = "; ".join(f"column {col_letters(c)} has {sum(1 for r in grid.order if r > header_row and grid.filled(r, c))} "
+                               f"filled cell(s) below the header" for c, _ in found)
             raise SheetFileError(f"The tab {sheet['name']!r} has {len(found)} columns headed {label!r}. "
-                                 f"Say which one with its column letter: {options}.")
+                                 f"Say which one with its column letter: {options}. ({counts}. The dress data is "
+                                 "usually the column filled down the whole list; a few cells usually mean a "
+                                 "summary table beside it. Record the choice in her directions file.)")
         return found[0][0]
 
     key_col = column_of(key_header)

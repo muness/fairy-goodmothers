@@ -25,14 +25,13 @@ Call `list_pending`. Then take the pending photos in order, one at a time:
 
 1. Send the `photo-reader` agent the photo's position (and the batch name if more than one album is in progress). It views that photo itself, on a smaller model, and returns one JSON observation. Don't call `view_photo` for that photo yourself, so the picture is fetched and read only once.
 2. Save its observation with `save_observation` right away, before sending the next photo:
-   - Copy the printed values, `decision`, `role`, `uncertain_fields`, `unreadable_fields`, `field_sources`, `other_observations` and `note` as returned. Never add or "fix" a value the reader didn't report.
-   - Choose `item_key`: the inventory number when the photo shows one. For a photo without one, reuse the key of the dress it most likely belongs to (usually the tag photo just before it, with a matching `looks_like`).
-   - `association` is `confirmed` only when the reader says `shows_inventory_number` is true and the number matches the `item_key`. Otherwise it's `uncertain`, with a short `basis` such as "taken right after tag photo 11, same lace sleeves".
+   - Copy `photo_type`, `decision`, the printed values, `role`, `uncertain_fields`, `unreadable_fields`, `field_sources`, `other_observations` and `note` as returned. Never add or "fix" a value the reader didn't report.
+   - The photo type decides the route. A `both_tags` photo (the Fairy Goodmothers number tag and the maker's tag together) goes into the inventory as an `item`; its `item_key` is the inventory number. Every other photo (one tag only, a dress or rack, anything else) is `not_processable`: it's saved with its type and note, and nothing from it goes into the inventory. Don't link it to a dress.
 3. If the reader reports a `load_error`, save nothing. The photo stays on the to-do list. Move on and try it again at the end. If the error says the photo isn't loaded in the grid, ask her to scroll to it in Chrome.
 
 Send one photo per reader, and wait for its answer before sending the next, so every photo is saved before another is viewed. Don't send a photo again once its observation is saved. If the `photo-reader` agent isn't available in this app, or it answers that it has no `view_photo` tool, stop using it for this session: view each photo yourself with `view_photo` and save it before the next one.
 
-Keep chat short: after every 10 photos or so, give her the counts done and still to do. Refer to photos by position. Don't quote photo links, album IDs, or file contents unless she asks.
+Keep chat short: after every 10 photos or so, give her the counts done and still to do, and how many weren't processable. Refer to photos by position. Don't quote photo links, album IDs, or file contents unless she asks.
 
 ## 3. Build the workbook
 
@@ -41,6 +40,7 @@ Call `review_batch`, then `build_inventory_csv` (call it again while it says "wo
 1. **The workbook path first.** Its Inventory tab has one short row per dress. `Check` marks a row a person should look at, and the reasons are in the Metadata tab's `What to check` column. `No flags` only means nothing was marked doubtful; it isn't a verification.
 2. Then the CSV path (same rows, every column).
 3. How many rows there are and how many say Check, how many photos are done, still to do, or need a person, and that the listing covers only the photos the browser had loaded.
+4. The photos that weren't processable, by position, with what each shows (and the tag number if one was visible). Only photos with both tags go into the inventory, so this is expected, not an error. If a dress she cares about is only in a one-tag photo, she can retake it with both tags in the shot.
 
 Never call the inventory complete while photos are still to do or need review.
 

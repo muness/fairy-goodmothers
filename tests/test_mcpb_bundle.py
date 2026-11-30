@@ -84,7 +84,7 @@ class BundleTest(unittest.TestCase):
         shown = client.call("view_photo", {"position": 1})
         self.assertFalse(shown["isError"], text_of(shown))
         self.assertEqual(len(images_of(shown)), 1)
-        saved = client.call("save_observation", {"position": 1, "decision": "item", "inventory_number": "7001",
+        saved = client.call("save_observation", {"position": 1, "photo_type": "both_tags", "decision": "item", "inventory_number": "7001",
                                                  "role": "tag", "association": "confirmed"})
         self.assertFalse(saved["isError"], text_of(saved))
         built = client.call("build_inventory_csv", {"enrich": False})
