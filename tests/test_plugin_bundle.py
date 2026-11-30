@@ -95,6 +95,9 @@ class PluginBundleTest(unittest.TestCase):
             text = (self.server / "server" / script).read_text()
             self.assertIn("only-managed", text, "uv must never pick a system or Microsoft Store Python")
             self.assertIn("0.9.7", text)
+        windows_starter = (self.server / "server" / "start.ps1").read_text()
+        self.assertIn("UV_PYTHON_INSTALL_DIR", windows_starter, "Python outside AppData, where Chrome can start it")
+        self.assertNotIn("LOCALAPPDATA", windows_starter)
 
     def test_skills_and_agent_have_names_and_trigger_descriptions(self):
         for skill in ("get-started", "inventory", "update-sheet"):
@@ -138,6 +141,7 @@ class PluginBundleTest(unittest.TestCase):
             # Like a volunteer's PC: no uv anywhere, so the starter downloads it (checksum-checked) into a fresh
             # LOCALAPPDATA, and uv gets its own Python.
             extra["LOCALAPPDATA"] = str(self.tmp / "AppData" / "Local")
+            extra["USERPROFILE"] = str(self.tmp / "profile")  # where the starter keeps uv and its Python
             extra["PATH"] = os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep)
                                             if p and not os.path.exists(os.path.join(p, "uv.exe")))
         client = self.launch(data, extra)

@@ -4,7 +4,11 @@
 # Only .NET calls, no cmdlets from modules: a PowerShell 7 module path can hide Windows PowerShell's own cmdlets.
 $ErrorActionPreference = 'Stop'
 $version = '0.9.7'
-$cache = [IO.Path]::Combine($env:LOCALAPPDATA, 'Fairy Goodmothers')
+# Everything in the user folder, not AppData: when Claude is installed as a packaged app, Windows keeps AppData
+# writes private to Claude, and Chrome must be able to start this same Python for the browser connection.
+$cache = [IO.Path]::Combine($env:USERPROFILE, '.fairy-goodmothers')
+$env:UV_PYTHON_INSTALL_DIR = [IO.Path]::Combine($cache, 'python')
+$env:UV_CACHE_DIR = [IO.Path]::Combine($cache, 'uv-cache')
 
 function Find-Uv {
     foreach ($dir in ($env:PATH -split ';')) {
@@ -14,7 +18,7 @@ function Find-Uv {
     if ([IO.Directory]::Exists($desktop)) {
         foreach ($found in [IO.Directory]::GetFiles($desktop, 'uv.exe', [IO.SearchOption]::AllDirectories)) { return $found }
     }
-    $mine = [IO.Path]::Combine($cache, "uv-$version", 'uv.exe')
+    $mine = [IO.Path]::Combine($cache, 'uv', $version, 'uv.exe')
     if ([IO.File]::Exists($mine)) { return $mine }
     if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
         $asset = 'uv-aarch64-pc-windows-msvc'; $sum = '4482ad2544544e1966b6d933d38e27368ce0307739d293322c10459f698a1629'

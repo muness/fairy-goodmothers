@@ -61,15 +61,30 @@ def windows():
     return platform() == "win32"
 
 
+_PACKAGED = None
+
+
 def packaged():
     """True when this process runs inside a packaged (MSIX) app's container, such as Claude for Windows installed
     as a package. Windows then keeps its writes to AppData and to the registry in a private copy that Chrome never
-    sees, so the connection has to live elsewhere and be registered from outside the container."""
+    sees, so the connection has to live elsewhere and be registered from outside the container.
+
+    The package API alone isn't enough: on a volunteer's PC the tools had no package identity of their own, yet
+    their AppData and registry writes were redirected. So it also writes a small test file to AppData and looks for
+    it in the package's private copy (%LOCALAPPDATA%\\Packages\\<package>\\LocalCache), as Claude itself does.
+    """
+    global _PACKAGED
     flag = os.environ.get("FGM_TEST_PACKAGED")
     if flag is not None:
         return flag == "1"
     if sys.platform != "win32":
         return False
+    if _PACKAGED is None:
+        _PACKAGED = _package_identity() or appdata_redirected(local_appdata())
+    return _PACKAGED
+
+
+def _package_identity():
     import ctypes
     length = ctypes.c_uint32(0)
     try:
@@ -77,6 +92,44 @@ def packaged():
     except (AttributeError, OSError):
         return False
     return result != 15700  # APPMODEL_ERROR_NO_PACKAGE
+
+
+def appdata_redirected(local, probe_name=None):
+    """True when a file written under `local` (LOCALAPPDATA) lands in some package's LocalCache copy instead."""
+    name = probe_name or f".probe-{os.getpid()}-{time.time_ns()}"
+    probe = local / "Fairy Goodmothers" / name
+    try:
+        probe.parent.mkdir(parents=True, exist_ok=True)
+        probe.write_text("probe", encoding="utf-8")
+    except OSError:
+        return False
+    try:
+        packages = local / "Packages"
+        return packages.is_dir() and any((package / "LocalCache" / "Local" / "Fairy Goodmothers" / name).exists()
+                                         for package in packages.iterdir())
+    except OSError:
+        return False
+    finally:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+
+
+def under_appdata(path):
+    """Windows: whether a path is inside AppData, which a packaged Claude redirects."""
+    try:
+        resolved = Path(path).resolve()
+    except OSError:
+        return False
+    roots = [os.environ.get("LOCALAPPDATA"), os.environ.get("APPDATA")]
+    for root in filter(None, roots):
+        try:
+            resolved.relative_to(Path(root).resolve())
+            return True
+        except ValueError:
+            continue
+    return False
 
 
 def local_appdata():
@@ -317,8 +370,12 @@ def connection_state(ident):
         # The connection keeps working across installs (the Cowork plugin's own server, then the Desktop
         # extension) as long as the interpreter its launcher names is still there.
         python = launcher_python()
+        # Under a packaged Claude, a Python inside AppData exists only in Claude's private copy: Chrome can't
+        # start it, even though it looks fine from here. Such a connection needs redoing.
+        hidden = windows() and packaged() and python is not None and under_appdata(python)
         state["current"] = (state["ours"] and installed.get("fingerprint") == bundled_fingerprint()
-                            and launcher_path().is_file() and (python is None or os.path.exists(python)))
+                            and launcher_path().is_file() and (python is None or os.path.exists(python))
+                            and not hidden)
     except (OSError, ValueError):
         pass
     return state
@@ -340,6 +397,11 @@ def plan(ident=None):
     if not with_ext:
         raise SetupError("Browser Recipes isn't installed in Chrome yet. Open this link in Chrome and click "
                          f"\"Add to Chrome\": {ident['store_url']}")
+    if windows() and packaged() and under_appdata(_python()):
+        raise SetupError("Claude runs as a packaged app here, and the Python these tools run on is inside AppData, "
+                         f"which Windows keeps private to Claude ({_python()}). Chrome couldn't start it. Update the "
+                         "Fairy Goodmothers plugin, quit and reopen Claude, and try again: it keeps its Python in "
+                         "your user folder.")
     state = connection_state(ident)
     return {
         "extension_id": ident["extension_id"],
