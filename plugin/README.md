@@ -23,7 +23,8 @@ In Claude Code: `/plugin install fairy-goodmothers --marketplace muness/fairy-go
 
 ## What you need
 
-- A computer with Google Chrome, signed in to the Google account the donation albums are shared with.
+- A Mac or Windows PC with Google Chrome, signed in to the Google account the donation albums are shared with.
+- On Windows, Python 3 from the Microsoft Store (search for "Python 3"). The tools run on it. A Mac already has Python.
 - **Browser Recipes** from the Chrome Web Store. Claude walks you through adding and connecting it the first time. It's an unlisted Chrome Web Store extension; Claude gives you the link.
 - For the spreadsheet: open the Excel file from Drive in Chrome (it opens in Google Sheets) and Claude downloads it, unconverted, through Browser Recipes. This needs the Google Docs recipes and their site access; Claude tells you if they're missing. Afterwards, right-click that same file in Drive and choose **File information → Manage versions → Upload new version** to put the updated copy in. The file keeps its link, its name and its format. Uploading it into the folder instead makes a second file and leaves the original unchanged. (A Google Sheet works through Claude's Google Sheets connector instead.)
 - Only for a Google Sheet (not the Excel file): choose your inventory folder (default `Documents/Fairy Goodmothers`) as the folder Cowork works in, so Claude can read the inventory file while it writes through the Google Sheets connector.

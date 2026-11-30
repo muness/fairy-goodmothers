@@ -37,9 +37,12 @@ CHROME = {
     "darwin": {"data": "Library/Application Support/Google/Chrome",
                "apps": ("/Applications/Google Chrome.app", "~/Applications/Google Chrome.app")},
     "linux": {"data": ".config/google-chrome", "apps": ()},
+    # Windows: under %LOCALAPPDATA%, and Chrome finds the connection through the registry, not a folder.
+    "win32": {"data": "Google/Chrome/User Data", "apps": ()},
 }
 CONNECTION_DIR = {"darwin": "Library/Application Support/Fairy Goodmothers/browser-connection",
                   "linux": ".local/share/fairy-goodmothers/browser-connection"}
+WINDOWS_HOSTS_KEY = r"Software\Google\Chrome\NativeMessagingHosts"
 
 
 class SetupError(Exception):
@@ -52,6 +55,50 @@ def platform():
 
 def home():
     return Path(os.path.expanduser("~"))
+
+
+def windows():
+    return platform() == "win32"
+
+
+def local_appdata():
+    return Path(os.environ.get("LOCALAPPDATA") or home() / "AppData" / "Local")
+
+
+def registry_key(host_name):
+    return WINDOWS_HOSTS_KEY + "\\" + host_name
+
+
+def registered_manifest(host_name):
+    """Windows: the manifest file Chrome's per-user registry entry names for this connection, or None."""
+    fake = os.environ.get("FGM_TEST_REGISTRY")
+    if fake:
+        try:
+            return json.loads(Path(fake).read_text(encoding="utf-8")).get(registry_key(host_name))
+        except (OSError, ValueError):
+            return None
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, registry_key(host_name)) as key:
+            return winreg.QueryValueEx(key, "")[0] or None
+    except OSError:
+        return None
+
+
+def register_manifest(host_name, path):
+    """Windows: point Chrome's per-user registry entry for this connection at the manifest. No admin rights."""
+    fake = os.environ.get("FGM_TEST_REGISTRY")
+    if fake:
+        try:
+            data = json.loads(Path(fake).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        data[registry_key(host_name)] = str(path)
+        Path(fake).write_text(json.dumps(data), encoding="utf-8")
+        return
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, registry_key(host_name)) as key:
+        winreg.SetValueEx(key, "", 0, winreg.REG_SZ, str(path))
 
 
 # --------------------------------------------------------------------------- store identity
@@ -97,14 +144,22 @@ PUBLISHER_PENDING = ("Browser Recipes isn't available from the Chrome Web Store 
 
 def chrome_dir():
     entry = CHROME.get(platform())
-    return home() / entry["data"] if entry else None
+    if not entry:
+        return None
+    return (local_appdata() if windows() else home()) / entry["data"]
+
+
+def chrome_apps():
+    if windows():
+        roots = [os.environ.get(v) for v in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
+        return [Path(r) / "Google" / "Chrome" / "Application" / "chrome.exe" for r in roots if r]
+    return [Path(os.path.expanduser(a)) for a in CHROME.get(platform(), {}).get("apps", ())]
 
 
 def chrome_installed():
-    entry = CHROME.get(platform())
-    if not entry:
+    if platform() not in CHROME:
         return False
-    return chrome_dir().is_dir() or any(Path(os.path.expanduser(a)).exists() for a in entry["apps"])
+    return chrome_dir().is_dir() or any(a.exists() for a in chrome_apps())
 
 
 def profiles(extension_id=None):
@@ -146,15 +201,27 @@ def _version_key(text):
 # --------------------------------------------------------------------------- the connection program
 
 def connection_dir():
+    if windows():
+        return local_appdata() / "Fairy Goodmothers" / "browser-connection"
     return home() / CONNECTION_DIR.get(platform(), CONNECTION_DIR["linux"])
 
 
 def manifest_path(host_name):
+    # Windows reads the manifest from wherever the registry points; keep it with the connection program.
+    if windows():
+        return connection_dir() / f"{host_name}.json"
     return chrome_dir() / "NativeMessagingHosts" / f"{host_name}.json"
 
 
 def launcher_path():
-    return connection_dir() / "native-host"
+    return connection_dir() / ("native-host.bat" if windows() else "native-host")
+
+
+def launcher_text(python, script):
+    if windows():
+        quote = lambda p: '"' + str(p).replace("%", "%%") + '"'
+        return "@echo off\n" + quote(python) + " " + quote(script) + " %*\n"
+    return "#!/bin/sh\nexec " + " ".join(shlex.quote(str(p)) for p in (python, script)) + ' "$@"\n'
 
 
 def bundled_fingerprint():
@@ -177,6 +244,13 @@ def connection_state(ident):
     if not chrome_dir():
         return state
     path = manifest_path(ident["host_name"])
+    if windows():
+        registered = registered_manifest(ident["host_name"])
+        if not registered:
+            return state
+        if Path(registered) != path:  # another program's registration: not ours, whatever it says
+            state.update(manifest=registered, foreign=True)
+            return state
     try:
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -202,7 +276,8 @@ def plan(ident=None):
         raise SetupError(PUBLISHER_PENDING + (" (Store details are incomplete: " + "; ".join(ident["problems"]) + ".)"
                                               if ident["problems"] else ""))
     if platform() not in CHROME:
-        raise SetupError("Setting up the browser connection is supported for Google Chrome on a Mac.")
+        raise SetupError("Setting up the browser connection is supported for Google Chrome on a Mac, Windows or "
+                         "Linux computer.")
     if not chrome_installed():
         raise SetupError("Google Chrome isn't installed on this computer. Install it from google.com/chrome, "
                          "then add Browser Recipes from the Chrome Web Store: " + ident["store_url"])
@@ -216,6 +291,7 @@ def plan(ident=None):
         "profiles": [{"name": p["name"], "extension_version": p["extension_version"]} for p in with_ext],
         "program_folder": str(connection_dir()),
         "chrome_file": str(manifest_path(ident["host_name"])),
+        "registry_key": ("HKEY_CURRENT_USER\\" + registry_key(ident["host_name"])) if windows() else None,
         "allowed_extension": f"chrome-extension://{ident['extension_id']}/",
         "replaces_existing": bool(state["manifest"]) and not (state["ours"] and state["origin_ok"]),
         "already_current": state["ours"] and state["origin_ok"] and state["current"],
@@ -226,8 +302,12 @@ def plan(ident=None):
 def describe(steps):
     lines = ["With your OK, I'll set up the connection between Claude and Browser Recipes:",
              f"1. Put the Browser Recipes connection program in {steps['program_folder']}.",
-             f"2. Add one file Chrome reads, {steps['chrome_file']}, which lets only the Browser Recipes "
-             f"extension from the Chrome Web Store ({steps['extension_id']}) start that program.",
+             (f"2. Add one file Chrome reads, {steps['chrome_file']}, and record where it is in your Windows user "
+              f"settings ({steps['registry_key']}), which is where Chrome looks. It lets only the Browser Recipes "
+              f"extension from the Chrome Web Store ({steps['extension_id']}) start that program."
+              if steps.get("registry_key") else
+              f"2. Add one file Chrome reads, {steps['chrome_file']}, which lets only the Browser Recipes "
+              f"extension from the Chrome Web Store ({steps['extension_id']}) start that program."),
              "Nothing else in Chrome or Browser Recipes changes; you'll switch the connection on yourself."]
     if steps["replaces_existing"]:
         lines.append("A Browser Recipes connection file is already there; I'll keep a backup copy of it in the "
@@ -261,22 +341,28 @@ def connect(ident=None):
         _atomic_write(folder / name, (VENDOR / name).read_text(encoding="utf-8"),
                       0o700 if name == "browser-recipes" else 0o600)
     shutil.copyfile(VENDOR / "LICENSE", folder / "LICENSE")
-    launcher = "#!/bin/sh\nexec " + " ".join(shlex.quote(p) for p in (_python(), str(folder / "browser-recipes"))) \
-        + ' "$@"\n'
-    _atomic_write(launcher_path(), launcher, 0o700)
+    _atomic_write(launcher_path(), launcher_text(_python(), folder / "browser-recipes"), 0o700)
     target = manifest_path(ident["host_name"])
     manifest = {"name": ident["host_name"], "description": "Browser Recipes connection for Fairy Goodmothers (Claude)",
                 "path": str(launcher_path()), "type": "stdio", "allowed_origins": [steps["allowed_extension"]]}
     text = json.dumps(manifest, indent=2) + "\n"
     backup = None
-    if target.exists():
-        old = target.read_text(encoding="utf-8", errors="replace")
+    existing = target
+    if windows():  # back up whatever the registry pointed at before, even if it's elsewhere
+        registered = registered_manifest(ident["host_name"])
+        existing = Path(registered) if registered else target
+    if existing.exists():
+        old = existing.read_text(encoding="utf-8", errors="replace")
+        if existing != target:
+            old = json.dumps({"registered_manifest": str(existing), "content": old}, indent=2)
         if old != text:
             backups = folder / "backups"
             backups.mkdir(mode=0o700, exist_ok=True)
             backup = backups / f"{target.stem}-{time.strftime('%Y%m%d-%H%M%S')}.json"
             _atomic_write(backup, old, 0o600)
     _atomic_write(target, text, 0o644)
+    if windows():
+        register_manifest(ident["host_name"], target)
     _atomic_write(folder / "VERSION.json", json.dumps({
         "fingerprint": bundled_fingerprint(), "bridge_commit": steps["bridge_commit"],
         "extension_id": ident["extension_id"], "installed_at": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=2), 0o600)
@@ -314,7 +400,7 @@ def assess(cli, recipes=(bridge.RECIPE_ID, bridge.FETCH_RECIPE_ID)):
                 "blocker": True, "detail": catalog_error}
     if platform() not in CHROME:
         return {"stage": "unsupported", "ready": False, "blocker": True, "store_url": store,
-                "steps": ["The browser connection is set up for Google Chrome on a Mac."]}
+                "steps": ["The browser connection is set up for Google Chrome on a Mac, Windows or Linux computer."]}
     if not chrome_installed():
         return {"stage": "chrome_missing", "ready": False, "blocker": False, "store_url": store,
                 "steps": ["Install Google Chrome from google.com/chrome and sign in to the Google account the album "

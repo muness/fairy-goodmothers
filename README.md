@@ -15,7 +15,7 @@ Both read the album through **Browser Recipes**, which runs in the volunteer's o
 
 **Two normal installs: one in Claude, one in Chrome. Step-by-step guide: [install/README.md](install/README.md).** That guide includes the current store status: Browser Recipes is published in the Chrome Web Store as an unlisted extension.
 
-1. **Claude Desktop on a Mac.** Double-click `install/fairy-goodmothers-<version>.mcpb` and click **Install**. Choose an inventory folder (default: `Documents/Fairy Goodmothers`). If macOS asks to install the command line developer tools, click **Install**: they provide the `python3` the extension runs on.
+1. **Claude Desktop on a Mac or Windows PC.** Double-click `install/fairy-goodmothers-<version>.mcpb` and click **Install**. Choose an inventory folder (default: `Documents/Fairy Goodmothers`). If macOS asks to install the command line developer tools, click **Install**: they provide the `python3` the extension runs on. On Windows, install Python 3 from the Microsoft Store first, which provides `python3`.
 2. **Start with the album link.** Claude saves it, then takes her through the browser side one step at a time:
    - add Browser Recipes from the Chrome Web Store;
    - with her OK, connect it to Claude (`connect_browser`);
@@ -95,7 +95,7 @@ Photo links work like the album's share link, so Claude doesn't repeat them in c
 
 - **The photo list covers only photos the browser has loaded.** Google Photos loads thumbnails as you scroll, can unload ones far above, and the recipe returns at most 500 per read. Claude says how many photos it listed. It never calls a listing complete. Compare that count with the number the album shows. If the album shows more, scroll further and sync again: new photos are added, and nothing already done is lost. Photos missing from a later listing are kept.
 - **A photo has to be loaded in the grid to be fetched.** If the browser says it isn't (`TARGET_UNAVAILABLE`), scroll to it and try again. The photo stays on the to-do list until then.
-- **Mac only.** Shrinking and zooming photos uses the Mac's built-in `sips`, or ImageMagick or Pillow when installed. Without any of these, photos still show at normal size, but zoom doesn't work.
+- **Zoom.** Shrinking and zooming photos uses the Mac's built-in `sips`, or ImageMagick or Pillow when installed. Windows has none of these built in. Without one, photos still show at normal size, but zoom doesn't work.
 - Taken times come from the grid labels, which depend on the interface language. Recipes were tested on an English-language album.
 - Claude reads tags from pictures, so readings can be wrong. Uncertain readings, conflicting readings from two photos of the same dress, and uncertain photo links all go into `review_note` for a person to check.
 

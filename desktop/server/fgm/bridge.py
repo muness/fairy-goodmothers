@@ -50,7 +50,8 @@ def find_cli(configured=None):
 def call(cli, command, args):
     cli = [cli] if isinstance(cli, str) else list(cli)
     try:
-        done = subprocess.run(cli + [command, json.dumps(args)], capture_output=True, text=True, timeout=TIMEOUT)
+        done = subprocess.run(cli + [command, json.dumps(args)], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=TIMEOUT)
     except FileNotFoundError:
         raise BridgeError(f"Browser Recipes program not found: {cli[-1]}")
     except subprocess.TimeoutExpired:
