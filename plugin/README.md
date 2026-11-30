@@ -18,7 +18,7 @@ In Claude Code: `/plugin install fairy-goodmothers --marketplace muness/fairy-go
 | **get-started** skill | The first-run guide: what the plugin does, the one photo habit that matters (both tags in one shot), and browser setup as numbered steps, ending with your first album. |
 | **inventory** skill | Paste an album link (or say "continue the donation album"). Claude goes through the photos still to do one at a time, records what the dress tags say, and builds the workbook. |
 | **update-sheet** skill | Puts the latest inventory rows into the charity's own spreadsheet, following your own directions. For the Excel file in Drive, Claude adds new dresses and fills empty cells in a copy, never changes a cell that has a value, and shows every addition and conflict before writing. You then upload the copy as a new version of the same Drive file. |
-| **photo-reader** agent | Views one photo and reads its tags, so the main conversation doesn't see each picture too. It's set to run on Haiku, a smaller model. Claude Code honors that setting. Cowork's docs don't say whether it does. |
+| **photo-reader** agent | Views one photo and reads its tags, so the main conversation doesn't see each picture too. It's set to run on Sonnet, which reads the sideways and upside-down number tags that Haiku misread. Claude Code honors that setting. Cowork's docs don't say whether it does. |
 | Local server | The same Fairy Goodmothers tools as the Desktop extension, with the Browser Recipes connection program included. Standard-library Python 3.9+, so nothing else is installed. |
 
 ## What you need

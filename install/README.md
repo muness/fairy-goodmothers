@@ -12,8 +12,8 @@ For Claude, pick **one** file, depending on where she works:
 
 | File | Use it in | What it is |
 | --- | --- | --- |
-| [`fairy-goodmothers-plugin-0.3.4.zip`](fairy-goodmothers-plugin-0.3.4.zip) | **Cowork** | The Claude plugin: the `/fairy-goodmothers:inventory` skill, a `photo-reader` agent that reads each photo's tags on Haiku, and the same local tool server as the extension |
-| [`fairy-goodmothers-0.3.4.mcpb`](fairy-goodmothers-0.3.4.mcpb) | **Claude Desktop chats** | The Claude Desktop extension: the same tool server, with the workflow built into its instructions and prompts |
+| [`fairy-goodmothers-plugin-0.3.5.zip`](fairy-goodmothers-plugin-0.3.5.zip) | **Cowork** | The Claude plugin: the `/fairy-goodmothers:inventory` skill, a `photo-reader` agent that reads each photo's tags on Sonnet, and the same local tool server as the extension |
+| [`fairy-goodmothers-0.3.5.mcpb`](fairy-goodmothers-0.3.5.mcpb) | **Claude Desktop chats** | The Claude Desktop extension: the same tool server, with the workflow built into its instructions and prompts |
 | [`SHA256SUMS`](SHA256SUMS) | | Checksums. Run `shasum -a 256 -c SHA256SUMS` here to check a download |
 
 Both include the Browser Recipes connection program from [open-horizon-labs/browser-recipes @ `aef8dab`](https://github.com/open-horizon-labs/browser-recipes/commit/aef8daba1459ec9c83a402653ab2d19323f22034) (Apache-2.0). The project itself is Apache-2.0 ([LICENSE](../LICENSE)). To download a file, open it on GitHub and choose **Download raw file**.
@@ -26,8 +26,8 @@ You need a Mac with Google Chrome and Claude Desktop, signed in to the Google ac
 
 1. **Install in Claude**, one of these:
    - **Cowork (plugin), from the marketplace.** In the Claude desktop app, go to **Customize → Plugins → Add marketplace**, type `muness/fairy-goodmothers`, and install **fairy-goodmothers**. Turning on **Sync automatically** for that marketplace brings later fixes without another install. Then start a Cowork task and say "Help me get started with Fairy Goodmothers": the `get-started` skill walks her through setup as numbered steps.
-   - **Cowork (plugin), from the file.** Go to **Customize → Plugins → Add → Upload plugin** and choose `fairy-goodmothers-plugin-0.3.4.zip`. The inventory folder is `Documents/Fairy Goodmothers`. Cowork doesn't ask for plugin settings, so that default is what it uses. Run the inventory in a Cowork task on her own Mac: the tool server runs on the Mac, outside Cowork's virtual machine, and that's how it reaches Chrome.
-   - **Claude Desktop chats (extension).** Double-click `fairy-goodmothers-0.3.4.mcpb`. Claude Desktop opens it. Click **Install**, and keep the suggested inventory folder (`Documents/Fairy Goodmothers`) or pick another.
+   - **Cowork (plugin), from the file.** Go to **Customize → Plugins → Add → Upload plugin** and choose `fairy-goodmothers-plugin-0.3.5.zip`. The inventory folder is `Documents/Fairy Goodmothers`. Cowork doesn't ask for plugin settings, so that default is what it uses. Run the inventory in a Cowork task on her own Mac: the tool server runs on the Mac, outside Cowork's virtual machine, and that's how it reaches Chrome.
+   - **Claude Desktop chats (extension).** Double-click `fairy-goodmothers-0.3.5.mcpb`. Claude Desktop opens it. Click **Install**, and keep the suggested inventory folder (`Documents/Fairy Goodmothers`) or pick another.
 
    If macOS asks to install the "command line developer tools", click **Install**. They provide the Python the tools run on.
 2. **Start with the album link.** In Cowork, type `/fairy-goodmothers:inventory` followed by the album link, or just paste the link and ask Claude to catalog the album. In a Desktop chat, say:
@@ -47,7 +47,7 @@ You need a Mac with Google Chrome and Claude Desktop, signed in to the Google ac
    | Ready | Claude continues with the same album link and goes through the photos still to do |
 
    After each step she tells Claude it's done. Claude checks again and gives the next step, or starts on the album.
-3. **Photos.** In Cowork, the plugin's `photo-reader` agent views each photo and reads its tags on Haiku, a smaller model, so the main conversation doesn't see each picture too. The main conversation saves each reading before the next photo. In a Desktop chat there's no such agent: the model chosen for the chat reads every photo. A smaller model uses less of the plan's usage. If tags come back uncertain or unreadable, switch to a larger model for that album. Either way, doubtful readings get `Check` in the workbook.
+3. **Photos.** In Cowork, the plugin's `photo-reader` agent views each photo and reads its tags on Sonnet, so the main conversation doesn't see each picture too. (On the first real album, Haiku hedged on or misread 9 of 33 sideways number tags; Sonnet read the same photos correctly.) The main conversation saves each reading before the next photo. In a Desktop chat there's no such agent: the model chosen for the chat reads every photo. If tags come back uncertain or unreadable, use Sonnet or a larger model for that album. Either way, doubtful readings get `Check` in the workbook.
 4. **Open the workbook.** When the photos are done, Claude gives the path of the inventory workbook (`inventory/<batch>-inventory.xlsx` in the inventory folder). Its **Inventory** tab has one short row per dress, with `Check` on rows a person should look at. Its **Metadata** tab has every detail. A CSV with the same rows sits next to it.
 
 Every permission is the usual kind she grants herself: Chrome's **Add to Chrome**, Browser Recipes' own switches and prompts, and Claude's tool approvals. Claude never changes Chrome's or Browser Recipes' settings.
@@ -59,12 +59,12 @@ From Anthropic's docs ([plugins](https://claude.com/docs/plugins/overview.md), [
 - **Upload:** **Customize → Plugins → Add → Upload plugin** takes a `.zip` (up to 200 MB) holding one `.claude-plugin/plugin.json`. The docs describe personal-plan users installing this way. They don't name Pro specifically.
 - **Local server:** a plugin's local server loads in Cowork when the task runs on her computer, and runs outside the virtual machine. Regular Desktop chats ignore plugin servers and agents. That's why the `.mcpb` remains for chat users.
 - **Settings:** Cowork doesn't prompt for plugin options, so the plugin uses the default inventory folder. To use a different folder, use the Desktop extension instead.
-- **Not documented:** whether Cowork honors an agent's `model: haiku` setting, and whether Chrome's native messaging works from a Cowork task. If the reader isn't available, the skill falls back to viewing photos in the main conversation.
+- **Not documented:** whether Cowork honors an agent's `model: sonnet` setting, and whether Chrome's native messaging works from a Cowork task. If the reader isn't available, the skill falls back to viewing photos in the main conversation.
 
 Checked here, on Linux with the Claude Code CLI, not in the Cowork app:
 
 - `claude plugin validate --strict` passes on the ZIP's contents.
-- `claude -p --plugin-dir` loads the ZIP. It starts the server over stdio and runs the skill with a synthetic album and tag picture. The photo is fetched once, the `photo-reader` runs on Haiku and reads the tag, and the main conversation saves the reading and builds the workbook.
+- `claude -p --plugin-dir` loads the ZIP. It starts the server over stdio and runs the skill with a synthetic album and tag picture. The photo is fetched once, the `photo-reader` runs on its own model and reads the tag, and the main conversation saves the reading and builds the workbook.
 
 A Mac install through the Cowork app hasn't been tested.
 

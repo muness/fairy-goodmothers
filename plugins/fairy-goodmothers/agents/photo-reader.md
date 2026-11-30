@@ -1,7 +1,7 @@
 ---
 name: photo-reader
 description: Reads the printed tags in ONE pending Fairy Goodmothers donation photo and returns a compact observation for the main conversation to save. Use once per pending photo during the inventory skill; pass the photo's position number (and the batch name when more than one album is in progress).
-model: haiku
+model: sonnet
 tools: mcp__plugin_fairy-goodmothers_fairy-goodmothers__view_photo
 maxTurns: 6
 ---
