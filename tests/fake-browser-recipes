@@ -56,6 +56,11 @@ elif command == "catalog":
     default = [{"id": "google-photos", "recipes": [{"id": "list-shared-album-photos"}]}] if any(
         "google-photos" in t.get("adapterIds", []) for t in fixture["tabs"]) else []
     reply = {"result": fixture.get("catalog", default)}
+elif command == "definitions.list":
+    # Installed recipes, whether or not their sites are allowed (catalog lists only allowed ones).
+    installed = fixture.get("installed", fixture.get("catalog", []))
+    reply = {"result": {"recipes": [{"kind": "recipe", "adapterId": a["id"], "id": r["id"]}
+                                    for a in installed for r in a.get("recipes", [])], "workflows": []}}
 elif command == "run" and args["adapterId"] == "google-docs":
     download = (fixture.get("downloads") or {}).get(str(args["tabId"]))
     if args["recipeId"] != "download-original-file" or "download-original-file" not in json.dumps(

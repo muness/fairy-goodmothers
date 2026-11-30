@@ -515,15 +515,18 @@ def assess(cli, recipes=(bridge.RECIPE_ID, bridge.FETCH_RECIPE_ID)):
     if cli:
         try:
             catalog = bridge.call(cli, "catalog", {})
-            if all(bridge.has_recipe(catalog, r) for r in recipes):
+            status = bridge.recipe_status(cli, bridge.ADAPTER_ID, list(recipes), catalog=catalog)
+            if status == "ready":
                 return {"stage": "ready", "ready": True, "steps": [], "store_url": store, "blocker": False}
-            steps = ["Open the album in Chrome. When Browser Recipes asks to allow access to photos.google.com, "
-                     "click Allow (or click the Browser Recipes icon on the album page and allow it there)."]
+            if status == "unknown":  # an older Browser Recipes without definitions.list
+                steps = bridge.recipe_steps(bridge.ADAPTER_ID, "not_installed")
+            else:
+                steps = bridge.recipe_steps(bridge.ADAPTER_ID, status)
             if not bridge.has_recipe(catalog, bridge.FETCH_RECIPE_ID) and bridge.has_recipe(catalog, bridge.RECIPE_ID):
                 steps.append("Your Browser Recipes is missing the photo recipe, so it may be out of date: open "
                              "chrome://extensions and click Update.")
-            return {"stage": "google_photos_access", "ready": False, "steps": steps, "store_url": store,
-                    "blocker": False}
+            stage = "recipes_missing" if status == "not_installed" else "google_photos_access"
+            return {"stage": stage, "ready": False, "steps": steps, "store_url": store, "blocker": False}
         except bridge.BridgeError as error:
             catalog_error = str(error)
     if not ident["published"]:

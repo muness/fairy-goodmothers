@@ -132,6 +132,44 @@ def has_recipe(catalog, recipe_id):
     return False
 
 
+OPEN_SETTINGS = ("In Chrome, click the Browser Recipes icon (in the puzzle-piece menu if it's hidden) and open its "
+                 "Settings.")
+SITES = {ADAPTER_ID: ("Google Photos", ["https://photos.google.com"]),
+         DOCS_ADAPTER_ID: ("Google Docs, Sheets and Slides", ["https://docs.google.com",
+                                                              "https://drive.usercontent.google.com"])}
+
+
+def recipe_status(cli, adapter_id, recipe_ids, catalog=None):
+    """'ready', 'not_granted' (installed, but its sites aren't allowed), 'not_installed', or 'unknown'.
+
+    The bridge has no single status call: `definitions.list` lists every installed recipe, and `catalog` lists only
+    the ones whose sites are allowed. The difference tells which setup step is missing.
+    """
+    catalog = call(cli, "catalog", {}) if catalog is None else catalog
+    granted = next((a for a in catalog if isinstance(a, dict) and a.get("id") == adapter_id), None) \
+        if isinstance(catalog, list) else None
+    if granted and all(r in json.dumps(granted.get("recipes", [])) for r in recipe_ids):
+        return "ready"
+    try:
+        definitions = call(cli, "definitions.list", {})
+    except BridgeError:
+        return "unknown"
+    installed = {(r.get("adapterId"), r.get("id")) for r in (definitions or {}).get("recipes", [])
+                 if isinstance(r, dict)}
+    return "not_granted" if all((adapter_id, r) in installed for r in recipe_ids) else "not_installed"
+
+
+def recipe_steps(adapter_id, status):
+    """Plain steps for the Browser Recipes Settings page, using its own labels."""
+    name, sites = SITES[adapter_id]
+    grant = ("under \"Site access\", click \"Grant access\" next to " + " and next to ".join(sites)
+             + ", and click Allow when Chrome asks.")
+    if status == "not_installed":
+        return [OPEN_SETTINGS + f" Under \"Community catalog\", find {name} (marked Included) and click Install.",
+                "Then, " + grant]
+    return [OPEN_SETTINGS + " Then " + grant]
+
+
 FETCH_ERRORS = {
     "TARGET_UNAVAILABLE": "That photo isn't loaded in the browser's album grid right now (Google Photos unloads tiles "
                           "that are scrolled far away). Scroll the album to that photo, then try again.",
@@ -240,9 +278,10 @@ def label_time(label):
 
 
 DOWNLOAD_ERRORS = {
-    "PERMISSION_REQUIRED": "Browser Recipes doesn't have site access for Google Docs, Sheets and Slides yet. In "
-                           "Browser Recipes → Settings → Site access, grant it (it covers docs.google.com and "
-                           "Drive's download address, drive.usercontent.google.com).",
+    "PERMISSION_REQUIRED": "Browser Recipes doesn't have site access for Google Docs, Sheets and Slides yet. "
+                           + OPEN_SETTINGS + " Then under \"Site access\", click \"Grant access\" next to "
+                           "https://docs.google.com and next to https://drive.usercontent.google.com, and click "
+                           "Allow when Chrome asks.",
     "OPERATION_DISABLED": "Browser Recipes isn't allowed to read documents on Google Docs or Drive's download "
                           "address. In Browser Recipes settings, turn on \"Read documents and attachments\" for "
                           "docs.google.com and drive.usercontent.google.com.",
@@ -274,10 +313,14 @@ def download_open_file(cli, tab_id=None):
         candidates = [t.get("tabId") for t in (tabs if isinstance(tabs, list) else [])
                       if DOCS_ADAPTER_ID in (t.get("adapterIds") or [])]
         if not candidates:
-            if not _has_download_recipe(call(cli, "catalog", {})):
-                raise BridgeError("Browser Recipes doesn't have the 'Google Docs, Sheets and Slides' recipes yet. In "
-                                  "Browser Recipes → Settings → Community catalog, install them, then grant site "
-                                  "access when it asks.")
+            status = recipe_status(cli, DOCS_ADAPTER_ID, [DOWNLOAD_RECIPE_ID])
+            status = "not_installed" if status == "unknown" else status  # an older Browser Recipes
+            if status in ("not_installed", "not_granted"):
+                lead = ("Browser Recipes doesn't have the Google Docs, Sheets and Slides recipes yet."
+                        if status == "not_installed" else
+                        "The Google Docs, Sheets and Slides recipes are installed, but Browser Recipes isn't allowed "
+                        "on their sites yet.")
+                raise BridgeError(" ".join([lead] + recipe_steps(DOCS_ADAPTER_ID, status)))
             raise BridgeError("No Google Sheets tab is open in the browser Browser Recipes uses. Open the inventory "
                               "spreadsheet from Google Drive there, then try again.")
         if len(candidates) > 1:
