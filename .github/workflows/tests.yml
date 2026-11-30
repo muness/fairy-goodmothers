@@ -30,4 +30,4 @@ jobs:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@v6
       - working-directory: tests
-        run: python -m unittest -v test_browser_onboarding.WindowsSetupTest test_browser_onboarding.RealWindowsTest test_mcpb_bundle
+        run: python -m unittest -v test_browser_onboarding.WindowsSetupTest test_browser_onboarding.RealWindowsTest test_mcpb_bundle test_plugin_bundle

@@ -1,6 +1,6 @@
 # Instructions for Claude in this folder
 
-This folder holds the Fairy Goodmothers dress-inventory tools: the Claude Desktop extension in `desktop/` (an MCP server), the Cowork plugin in `plugin/` (skills and a Sonnet photo-reader agent; its tools come from the extension), the `album-links` command, and their helper modules. All of them read shared Google Photos albums through the Browser Recipes bridge in the volunteer's signed-in browser. See README.md.
+This folder holds the Fairy Goodmothers dress-inventory tools: the Claude Desktop extension in `desktop/` (an MCP server), the Cowork plugin in `plugin/` (the same server, started through uv, plus skills and a Sonnet photo-reader agent), the `album-links` command, and their helper modules. All of them read shared Google Photos albums through the Browser Recipes bridge in the volunteer's signed-in browser. See README.md.
 
 - Use the album link, tab ID, or album ID the volunteer gives you. Don't guess any of them. To see candidate tabs, run `browser-recipes tabs`.
 - Photo links work like the album share link. Don't print or quote them, album IDs, or CSV contents unless the volunteer asks. Report counts and file paths.

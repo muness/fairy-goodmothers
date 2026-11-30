@@ -235,7 +235,8 @@ def _python():
     # Chrome starts the host with a minimal environment, so name the interpreter by its full path: the one
     # running this server. Under Claude's uv runtime that's the extension's own environment, so the volunteer
     # needs no Python of her own (not even macOS's /usr/bin/python3, which asks to install developer tools).
-    return sys.executable
+    # A virtual environment's python can move or go when the environment is rebuilt; its base interpreter stays.
+    return getattr(sys, "_base_executable", None) or sys.executable
 
 
 def launcher_python():
