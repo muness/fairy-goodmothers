@@ -44,6 +44,8 @@ class RecipeStatusTest(unittest.TestCase):
         self.assertNotIn("Install", grant)
         docs = " ".join(bridge.recipe_steps("google-docs", "not_granted"))
         self.assertIn("https://docs.google.com and next to https://drive.usercontent.google.com", docs)
+        photos = " ".join(bridge.recipe_steps("google-photos", "not_granted"))
+        self.assertIn("https://lh3.googleusercontent.com", photos, "Browser Recipes 0.3.0 downloads from the image servers")
 
     def test_setup_names_the_missing_step(self):
         with mock.patch.object(onboarding, "identity", return_value={"store_url": "u", "published": True}):

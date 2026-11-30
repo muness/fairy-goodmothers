@@ -134,7 +134,10 @@ def has_recipe(catalog, recipe_id):
 
 OPEN_SETTINGS = ("In Chrome, click the Browser Recipes icon (in the puzzle-piece menu if it's hidden) and open its "
                  "Settings.")
-SITES = {ADAPTER_ID: ("Google Photos", ["https://photos.google.com"]),
+# Browser Recipes 0.3.0 downloads pictures in its background, so the Google Photos grant also covers Google's two
+# image servers; earlier versions list only photos.google.com. Grant each one that's listed.
+SITES = {ADAPTER_ID: ("Google Photos", ["https://photos.google.com", "https://photos.fife.usercontent.google.com",
+                                        "https://lh3.googleusercontent.com"]),
          DOCS_ADAPTER_ID: ("Google Docs, Sheets and Slides", ["https://docs.google.com",
                                                               "https://drive.usercontent.google.com"])}
 
@@ -162,8 +165,10 @@ def recipe_status(cli, adapter_id, recipe_ids, catalog=None):
 def recipe_steps(adapter_id, status):
     """Plain steps for the Browser Recipes Settings page, using its own labels."""
     name, sites = SITES[adapter_id]
-    grant = ("under \"Site access\", click \"Grant access\" next to " + " and next to ".join(sites)
-             + ", and click Allow when Chrome asks.")
+    grant = ("under \"Site access\", click \"Grant access\" next to " + sites[0]
+             + (" and next to each of " + " and ".join(sites[1:]) + " that's listed" if len(sites) > 2 else
+                " and next to " + sites[1] if len(sites) == 2 else "")
+             + ", clicking Allow each time Chrome asks.")
     if status == "not_installed":
         return [OPEN_SETTINGS + f" Under \"Community catalog\", find {name} (marked Included) and click Install.",
                 "Then, " + grant]
