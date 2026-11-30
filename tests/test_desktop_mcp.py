@@ -278,11 +278,13 @@ class DesktopServerTest(unittest.TestCase):
         client = self.server("mcp-no-adapters.json")
         result = client.call("sync_album", {"album_link": ALBUM})
         self.assertFalse(result["isError"], "a setup step is guidance, not a failure")
-        self.assertEqual(result["structuredContent"]["stage"], "google_photos_access")
+        # No Google Photos recipes installed at all: install them first, then allow the site.
+        self.assertEqual(result["structuredContent"]["stage"], "recipes_missing")
+        self.assertIn("Community catalog", text_of(result))
         self.assertIn("photos.google.com", text_of(result))
         self.assertTrue((self.data / "pending-album.json").exists(), "the album link is kept for later")
         self.assertFalse((self.data / "albums.json").exists())
-        self.assertIn("google_photos_access", text_of(client.call("check_setup")))
+        self.assertIn("recipes_missing", text_of(client.call("check_setup")))
 
     def test_no_album_tab_is_explained(self):
         result = self.server("mcp-no-album-tab.json").call("sync_album", {"album_link": ALBUM})
@@ -292,7 +294,7 @@ class DesktopServerTest(unittest.TestCase):
     def test_missing_fetch_recipe_is_explained(self):
         client = self.server("mcp-list-only-catalog.json")
         result = client.call("sync_album", {"album_link": ALBUM})
-        self.assertEqual(result["structuredContent"]["stage"], "google_photos_access")
+        self.assertEqual(result["structuredContent"]["stage"], "recipes_missing")
         self.assertIn("chrome://extensions", text_of(result))
 
     def test_missing_browser_recipes_program(self):
