@@ -222,7 +222,9 @@ class WindowsSetupTest(Fixture):
         super().setUp()
         self.local = self.tmp / "AppData" / "Local"
         self.registry = self.tmp / "registry.json"
-        extra = {"FGM_TEST_PLATFORM": "win32", "LOCALAPPDATA": str(self.local), "FGM_TEST_REGISTRY": str(self.registry)}
+        extra = {"FGM_TEST_PLATFORM": "win32", "LOCALAPPDATA": str(self.local), "FGM_TEST_REGISTRY": str(self.registry),
+                 # A runner (or a developer's PC) may have Chrome installed: look only in the fake folders.
+                 "PROGRAMFILES": str(self.tmp / "Program Files"), "PROGRAMFILES(X86)": str(self.tmp / "Program Files (x86)")}
         self.env.update(extra)
         patch = mock.patch.dict(os.environ, extra)
         patch.start()
@@ -448,13 +450,25 @@ class RealWindowsTest(unittest.TestCase):
         except OSError:
             pass
 
+    def test_bundled_client_fails_fast_without_a_connection(self):
+        from fgm import bridge
+        try:
+            done = subprocess.run(bridge.find_cli() + ["catalog", "{}"], capture_output=True, text=True,
+                                  timeout=30, env={**os.environ, **self.env}, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired as error:
+            self.fail(f"the client hung with nothing listening: {error.stdout!r} {error.stderr!r}")
+        self.assertIn("Bridge disconnected", done.stdout + done.stderr)
+
     def test_registry_launcher_and_pipe_carry_a_session(self):
         import winreg
         client = McpStdioClient(env=self.env)
         self.addCleanup(client.close)
         client.initialize()
-        self.assertEqual(client.call("sync_album", {"album_link": ALBUM})["structuredContent"]["stage"],
-                         "connection_missing")
+        try:
+            first = client.call("sync_album", {"album_link": ALBUM})
+        except Exception:  # noqa: BLE001 — show what the server said while it hung
+            self.fail("sync_album didn't answer; server stderr:\n" + "".join(client.stderr[-40:]))
+        self.assertEqual(first["structuredContent"]["stage"], "connection_missing", text_of(first))
         connected = client.call("connect_browser", {"confirm": True})
         self.assertEqual(connected["structuredContent"]["status"], "connected", text_of(connected))
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, onboarding.registry_key(self.HOST)) as key:
