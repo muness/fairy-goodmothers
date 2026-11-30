@@ -3,7 +3,7 @@
 Fairy Goodmothers keeps photos of donated dresses in shared Google Photos albums. This folder turns one of those albums into an inventory workbook (Excel `.xlsx`) and CSV:
 
 - **Claude Desktop extension** (`desktop/`). A volunteer gives Claude the album link. Claude looks at the photos one at a time, records what the dress tags say, and returns a private inventory workbook: a short Inventory tab, plus a Metadata tab with photo links and public retailer details. The same rows are also saved as a CSV. It saves progress after every photo, so work can stop and continue in a later chat.
-- **Claude Cowork plugin** (`plugin/`). The same tools for Cowork, plus an `/fairy-goodmothers:inventory` skill, an `update-sheet` skill, and a `photo-reader` agent that reads each photo's tags on Haiku. See [Claude Cowork plugin](#claude-cowork-plugin).
+- **Claude Cowork plugin** (`plugin/`). The same tools for Cowork, plus an `/fairy-goodmothers:inventory` skill, an `update-sheet` skill, and a `photo-reader` agent that reads each photo's tags on Sonnet. See [Claude Cowork plugin](#claude-cowork-plugin).
 - **`album-links`**. A command-line tool that saves the album's photo links to a CSV. See [album-links](#album-links).
 - **`inventory-workbook`**. A command-line tool that turns an inventory CSV into the same workbook. See [inventory-workbook](#inventory-workbook).
 
@@ -122,7 +122,7 @@ This repository is also a plugin marketplace (`.claude-plugin/marketplace.json`)
 
 - `skills/get-started`: the first-run guide. A short welcome, the both-tags photo habit, browser setup as "Step N of 5" from `check_setup`'s stage, then the first album.
 - `skills/inventory`: the volunteer's step-by-step workflow, ending with the workbook path, then the CSV path.
-- `agents/photo-reader.md` (`model: haiku`, allowed only `view_photo`): views one pending photo and returns a compact JSON observation. The main conversation saves it with `save_observation` before sending the next photo, so each photo is fetched once and the main conversation never sees the image. If the reader isn't available, the skill views photos directly.
+- `agents/photo-reader.md` (`model: sonnet`, allowed only `view_photo`): views one pending photo and returns a compact JSON observation. The main conversation saves it with `save_observation` before sending the next photo, so each photo is fetched once and the main conversation never sees the image. If the reader isn't available, the skill views photos directly.
 - Photo types: every saved photo has a `photo_type`, and it decides the route. Only `both_tags` photos (the Fairy Goodmothers number tag and the maker's tag in one shot) go into the inventory. `inventory_tag_only`, `maker_tag_only`, `dress_only` and `other` photos are saved as not processable and listed for the volunteer by `review_batch` and `build_inventory_csv`, with what each shows. Earlier saves keep their old routing.
 - `skills/update-sheet` (`context: fork`, `model: sonnet`): optional. It follows the volunteer's own `Google Sheets directions.md`. In Claude Code it runs as a forked helper on Sonnet that downloads her file and plans the update, then hands the plan and the exact write call back to the main conversation, which asks her and writes the copy. Cowork's support for `context: fork` and `model` isn't documented; if it runs the skill inline on her chosen model, the same steps still work, with Claude asking her directly.
 

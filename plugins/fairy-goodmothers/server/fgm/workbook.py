@@ -64,8 +64,14 @@ def _brand(row):
     return brand, source, reasons
 
 
-def check_reasons(row):
-    """Short reasons a person should look at this row, from the intake's own review fields. [] = no flags."""
+def check_reasons(row, fields=None):
+    """Short reasons a person should look at this row, from the intake's own review fields. [] = no flags.
+
+    With fields (the inventory columns about to be written somewhere), only doubts about those fields count,
+    plus problems with the whole row: a photo that needs a person, an unconfirmed photo link, a missing or
+    repeated tag number. A doubtful barcode doesn't hold back a row that only writes the tag number and size.
+    """
+    relevant = (lambda names: list(names)) if fields is None else (lambda names: [n for n in names if n in fields])
     note = row.get("review_note") or ""
     reasons = []
     uncertain = list(dict.fromkeys(re.findall(r"(?:^|; )photo (\d+) \([a-z]+\) linked by", note)))
@@ -86,24 +92,25 @@ def check_reasons(row):
     if not unsure:
         found = re.search(r"(?:^|; )check (" + _FIELDS + r")(?=;|$)", note)
         unsure = found.group(1).split(", ") if found else []
-    if unsure:
-        reasons.append("unsure: " + _friendly(unsure))
+    if relevant(unsure):
+        reasons.append("unsure: " + _friendly(relevant(unsure)))
     unreadable = re.search(r"(?:^|; )not readable in photos: (" + _FIELDS + r")(?=;|$)", note)
-    if unreadable:
-        reasons.append("not readable: " + _friendly(unreadable.group(1).split(", ")))
-    conflicts = list(dict.fromkeys(re.findall(r"(?:^|; )conflicting readings: ([a-z0-9_]+):", note)))
+    if unreadable and relevant(unreadable.group(1).split(", ")):
+        reasons.append("not readable: " + _friendly(relevant(unreadable.group(1).split(", "))))
+    conflicts = relevant(dict.fromkeys(re.findall(r"(?:^|; )conflicting readings: ([a-z0-9_]+):", note)))
     if conflicts:
         reasons.append("photos disagree: " + _friendly(conflicts))
-    for column, label in (("tag_style_check", "style"), ("tag_color_check", "color")):
-        if (row.get(column) or "").strip() == "mismatch":
+    for column, label, field in (("tag_style_check", "style", "style"), ("tag_color_check", "color", "tagged_color")):
+        if (row.get(column) or "").strip() == "mismatch" and relevant([field]):
             reasons.append(f"retailer page shows a different {label}")
-    if (row.get("tag_size_check") or "").strip() == "not_offered":
+    if (row.get("tag_size_check") or "").strip() == "not_offered" and relevant(["us_size"]):
         reasons.append("size not offered on retailer page")
-    if (row.get("enrichment_status") or "").strip() in ("conflict", "ambiguous"):
-        reasons.append("retailer match unclear")
-    reasons += _brand(row)[2]
-    if note.strip() and not reasons:
-        reasons.append("see review_note")
+    if fields is None:
+        if (row.get("enrichment_status") or "").strip() in ("conflict", "ambiguous"):
+            reasons.append("retailer match unclear")
+        reasons += _brand(row)[2]
+        if note.strip() and not reasons:
+            reasons.append("see review_note")
     return reasons
 
 

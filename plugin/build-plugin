@@ -4,7 +4,7 @@
 The ZIP is a standard Claude plugin with .claude-plugin/plugin.json at its root:
     .claude-plugin/plugin.json     manifest: the local MCP server, its inventory-folder option, Apache-2.0
     skills/inventory/SKILL.md      /fairy-goodmothers:inventory, the volunteer's step-by-step workflow
-    agents/photo-reader.md         Haiku subagent that reads one photo's tags and returns a compact observation
+    agents/photo-reader.md         Sonnet subagent that reads one photo's tags and returns a compact observation
     README.md, LICENSE
     server/..., store-identity.json   the same server files as the Desktop extension (.mcpb), from build-mcpb
 Everything is standard-library Python 3.9+, so nothing else is installed on the volunteer's computer.

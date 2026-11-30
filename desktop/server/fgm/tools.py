@@ -239,7 +239,7 @@ def update_sheet_file(args, ctx):
         result = sheetfile.plan(book, args.get("sheet"), key_header.strip(), columns,
                                 [dict(zip(header, r)) for r in rows], fill_headers=fill,
                                 include_check_rows=bool(args.get("include_check_rows")), header_row=header_row,
-                                check_reasons=workbook.check_reasons)
+                                check_reasons=lambda row: workbook.check_reasons(row, fields=set(columns)))
         summary = {k: result[k] for k in ("sheet", "header_row", "last_data_row", "unchanged", "token")}
         summary.update({k: len(result[k]) for k in ("add", "fill", "conflicts", "held")})
         text = sheetfile.describe(result)

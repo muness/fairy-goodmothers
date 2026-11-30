@@ -82,6 +82,19 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(workbook.summary_cells(agree)[2], "Retailer page (verified); volunteer agrees")
         self.assertEqual(workbook.check_reasons({"review_note": "something new"}), ["see review_note"])
 
+    def test_reasons_limited_to_the_fields_being_written(self):
+        sheet = {"inventory_number", "us_size"}
+        barcode_only = {"inventory_number": "8470", "uncertain_fields": "code128_value style",
+                        "review_note": "conflicting readings: tagged_color: 'A' vs 'B' (photo 3)"}
+        self.assertEqual(workbook.check_reasons(barcode_only, fields=sheet), [])
+        self.assertTrue(workbook.check_reasons(barcode_only), "the workbook still flags it")
+        number = {"inventory_number": "8471", "uncertain_fields": "inventory_number code128_value"}
+        self.assertEqual(workbook.check_reasons(number, fields=sheet), ["unsure: tag number"])
+        person = {"inventory_number": "8427", "review_note": "photo 9 marked for a person to review"}
+        self.assertEqual(workbook.check_reasons(person, fields=sheet), ["photo 9 needs a person"])
+        self.assertEqual(workbook.check_reasons({"inventory_number": "", "uncertain_fields": "style"}, fields=sheet),
+                         ["tag number not read"])
+
 
 class WorkbookFileTest(unittest.TestCase):
     def setUp(self):
