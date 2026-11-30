@@ -1,0 +1,10 @@
+# Lets Claude run the extension's server with Python it manages itself (MCPB server type "uv"), so the
+# volunteer doesn't install Python. The server uses only the standard library: there are no dependencies.
+[project]
+name = "fairy-goodmothers"
+version = "0.3.9"
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.uv]
+package = false

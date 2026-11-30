@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import subprocess
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -32,6 +33,7 @@ def files():
     yield DESKTOP / "manifest.json", "manifest.json"
     yield DESKTOP / "README.md", "README.md"
     yield DESKTOP / "store-identity.json", "store-identity.json"
+    yield DESKTOP / "pyproject.toml", "pyproject.toml"
     yield DESKTOP / "server" / "fgm_server.py", "server/fgm_server.py"
     for path in sorted((DESKTOP / "server" / "fgm").glob("*.py")):
         yield path, f"server/fgm/{path.name}"
@@ -49,6 +51,9 @@ def check_manifest(manifest):
     spec.loader.exec_module(module)
     if manifest["version"] != module.__version__:
         sys.exit(f"build-mcpb: manifest version {manifest['version']} != fgm.__version__ {module.__version__}")
+    project = re.search(r'^version = "([^"]+)"', (DESKTOP / "pyproject.toml").read_text(encoding="utf-8"), re.M)
+    if not project or project.group(1) != manifest["version"]:
+        sys.exit(f"build-mcpb: pyproject.toml version doesn't match the manifest's {manifest['version']}")
     sys.path.insert(0, str(DESKTOP / "server"))
     sys.path.insert(1, str(ROOT))
     from fgm.tools import TOOLS

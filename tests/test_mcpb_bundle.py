@@ -41,8 +41,12 @@ class BundleTest(unittest.TestCase):
     def launch(self, data_dir, extra_env=None):
         config = self.manifest["server"]["mcp_config"]
         variables = {"__dirname": str(self.installed), "user_config.inventory_folder": str(data_dir)}
-        command = [sys.executable if config["command"] == "python3" else config["command"]]
-        command += [substitute(a, variables) for a in config["args"]]
+        args = [substitute(a, variables) for a in config["args"]]
+        if config["command"] == "uv" and not shutil.which("uv"):
+            # What Claude's uv runtime ends up running: the entry point on a Python 3.9+.
+            command = [sys.executable, str(self.installed / self.manifest["server"]["entry_point"])]
+        else:
+            command = [shutil.which(config["command"]) or config["command"]] + args
         env = {k: substitute(v, variables) for k, v in config["env"].items()}
         env.update(extra_env or {})
         client = McpStdioClient(env=env, command=command)
@@ -57,7 +61,10 @@ class BundleTest(unittest.TestCase):
             self.assertIn(name, names)
         self.assertFalse([n for n in names if "private" in n or n.endswith((".csv", ".sqlite3", ".pyc"))])
         self.assertFalse([n for n in names if "neo_album" in n], "no bulk album download in the extension")
-        self.assertEqual(self.manifest["server"]["type"], "python")
+        self.assertEqual(self.manifest["server"]["type"], "uv")
+        self.assertEqual(self.manifest["server"]["mcp_config"]["args"],
+                         ["run", "--directory", "${__dirname}", "server/fgm_server.py"])
+        self.assertIn("pyproject.toml", names)
         self.assertEqual(self.manifest["server"]["entry_point"], "server/fgm_server.py")
         self.assertEqual(self.manifest["user_config"]["inventory_folder"]["default"], "${DOCUMENTS}/Fairy Goodmothers")
         self.assertEqual(self.manifest["license"], "Apache-2.0")  # same as the repository's LICENSE
@@ -89,8 +96,9 @@ class BundleTest(unittest.TestCase):
         self.assertFalse(saved["isError"], text_of(saved))
         built = client.call("build_inventory_csv", {"enrich": False})
         self.assertFalse(built["isError"], text_of(built))
-        self.assertTrue(Path(built["structuredContent"]["file"]).is_relative_to(data)
-                        if hasattr(Path, "is_relative_to") else str(data) in built["structuredContent"]["file"])
+        # resolve(): on Windows the temp folder may be a short name (RUNNER~1) and the server reports the long one.
+        built_file, folder = Path(built["structuredContent"]["file"]).resolve(), data.resolve()
+        self.assertTrue(built_file.is_relative_to(folder) if hasattr(Path, "is_relative_to") else str(folder) in str(built_file))
         self.assertTrue((data / "intake.sqlite3").exists())
 
 

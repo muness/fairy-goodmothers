@@ -39,6 +39,8 @@ def find_cli(configured=None):
     """
     if configured and not configured.startswith("${"):
         path = os.path.expanduser(configured)
+        if os.path.isfile(path) and os.name == "nt" and not path.lower().endswith((".exe", ".bat", ".cmd")):
+            return [sys.executable, path]  # Windows can't start a script by its #! line
         if os.path.isfile(path) and os.access(path, os.X_OK):
             return [path]
         raise BridgeError(f"The Browser Recipes program set in the extension settings wasn't found: {configured}")

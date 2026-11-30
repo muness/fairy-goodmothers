@@ -2,12 +2,12 @@
 """Build the Claude plugin for Cowork: dist/fairy-goodmothers-plugin-<version>.zip
 
 The ZIP is a standard Claude plugin with .claude-plugin/plugin.json at its root:
-    .claude-plugin/plugin.json     manifest: the local MCP server, its inventory-folder option, Apache-2.0
-    skills/inventory/SKILL.md      /fairy-goodmothers:inventory, the volunteer's step-by-step workflow
+    .claude-plugin/plugin.json     manifest (name, version and license match the Desktop extension), Apache-2.0
+    skills/*/SKILL.md              get-started, inventory and update-sheet
     agents/photo-reader.md         Sonnet subagent that reads one photo's tags and returns a compact observation
     README.md, LICENSE
-    server/..., store-identity.json   the same server files as the Desktop extension (.mcpb), from build-mcpb
-Everything is standard-library Python 3.9+, so nothing else is installed on the volunteer's computer.
+It has no server: the tools come from the Fairy Goodmothers Desktop extension (.mcpb, server type "uv"),
+which Claude runs on Python it provides, and which Cowork loads too.
 
     python3 plugin/build-plugin [--out DIR] [--tree DIR] [--no-validate]
 
@@ -41,7 +41,7 @@ def _mcpb():
 
 MCPB = _mcpb()
 FIXED_TIME = MCPB.FIXED_TIME
-EXECUTABLE = ("server/fgm_server.py", "server/vendor/browser_recipes/browser-recipes")
+EXECUTABLE = ()
 
 
 def files():
@@ -52,9 +52,8 @@ def files():
         for path in sorted((PLUGIN / folder).rglob("*")):
             if path.is_file():
                 yield path, path.relative_to(PLUGIN).as_posix()
-    for source, name in MCPB.files():
-        if name not in ("manifest.json", "README.md"):  # the Desktop manifest and its double-click guide
-            yield source, name
+    # No server here: Claude Code refuses an MCPB of server type "uv" inside a plugin, and only the Desktop
+    # extension gets Python from Claude. Cowork loads Desktop extensions, so the tools come from the .mcpb.
 
 
 def check(manifest):

@@ -20,7 +20,7 @@ Say, in your own words and in no more than four sentences:
 
 Then check where she is: call `check_setup`.
 
-If there is no `check_setup` tool (no Fairy Goodmothers tools at all), the plugin's local server isn't running in this task. Its tools run on her own computer, next to Chrome, with Python. They're missing when Cowork runs the task in the cloud (which it does on a computer where it can't run tasks locally), or on Windows when Python isn't installed yet. Say that in plain sentences: the plugin is installed but its tools didn't start. On Windows, she should install Python 3 from the Microsoft Store (search for "Python 3"), then quit and reopen Claude. Otherwise, she should start a new Cowork task in the Claude desktop app on her own computer and ask again. Don't describe setup steps you can't check, and don't offer workarounds.
+If there is no `check_setup` tool (no Fairy Goodmothers tools at all), the tools aren't available in this task. They come from the Fairy Goodmothers Desktop extension, which runs on her own computer next to Chrome. Usually the extension isn't installed yet: tell her to download `fairy-goodmothers-<version>.mcpb` from https://github.com/muness/fairy-goodmothers/tree/main/install (open the file, then **Download raw file**), double-click it, click **Install** in Claude, and then start a new Cowork task and ask again. Claude provides the Python it runs on, so there's nothing else to install. If she has already installed it, the task may be running in the cloud, which can't reach her computer: she should start a new Cowork task in the Claude desktop app on her own computer. Don't describe setup steps you can't check.
 
 ## 2. Setup, one step at a time
 

@@ -100,17 +100,18 @@ class InstallDirTest(unittest.TestCase):
         manifest = json.loads(bundle.read(".claude-plugin/plugin.json"))
         self.assertEqual(manifest["license"], "Apache-2.0")
         self.assertIn("Apache License", bundle.read("LICENSE").decode())
-        option = manifest["userConfig"]["inventory_folder"]
-        self.assertTrue(option.get("default"), "Cowork doesn't prompt for options, so each needs a default")
-        self.assertEqual(json.loads(bundle.read("store-identity.json")),
-                         json.loads((ROOT / "desktop" / "store-identity.json").read_text()))
-        for name in ("skills/inventory/SKILL.md", "agents/photo-reader.md", "server/fgm_server.py"):
+        self.assertNotIn("mcpServers", manifest, "the tools come from the Desktop extension")
+        for name in ("skills/inventory/SKILL.md", "skills/get-started/SKILL.md", "agents/photo-reader.md"):
             self.assertIn(name, names)
 
     def test_bundle_carries_the_connection_program_and_store_identity(self):
         bundle = zipfile.ZipFile(next(p for p in installers() if p.suffix == ".mcpb"))
         names = set(bundle.namelist())
-        self.assertEqual(json.loads(bundle.read("manifest.json"))["license"], "Apache-2.0")
+        manifest = json.loads(bundle.read("manifest.json"))
+        self.assertEqual(manifest["license"], "Apache-2.0")
+        # Claude provides Python for a "uv" server: the volunteer installs nothing.
+        self.assertEqual((manifest["manifest_version"], manifest["server"]["type"]), ("0.4", "uv"))
+        self.assertIn("pyproject.toml", names)
         for name in ("store-identity.json", "server/vendor/browser_recipes/browser_recipes.py",
                      "server/vendor/browser_recipes/bridge_transport.py", "server/vendor/browser_recipes/LICENSE",
                      "server/fgm/onboarding.py"):

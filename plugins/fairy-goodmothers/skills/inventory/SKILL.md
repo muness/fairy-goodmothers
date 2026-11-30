@@ -6,7 +6,7 @@ argument-hint: "[shared album link]"
 
 # Fairy Goodmothers inventory
 
-Talk the volunteer through this in plain words, one step at a time. The Fairy Goodmothers tools (from this plugin's local server) do the work and save progress after every photo. The server's own instructions also apply.
+Talk the volunteer through this in plain words, one step at a time. The Fairy Goodmothers tools (from the Fairy Goodmothers Desktop extension) do the work and save progress after every photo. The server's own instructions also apply.
 
 Album link from the volunteer, if any: $ARGUMENTS
 
