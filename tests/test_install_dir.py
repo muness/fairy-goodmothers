@@ -100,9 +100,13 @@ class InstallDirTest(unittest.TestCase):
         manifest = json.loads(bundle.read(".claude-plugin/plugin.json"))
         self.assertEqual(manifest["license"], "Apache-2.0")
         self.assertIn("Apache License", bundle.read("LICENSE").decode())
-        self.assertNotIn("mcpServers", manifest, "the tools come from the Desktop extension")
-        for name in ("skills/inventory/SKILL.md", "skills/get-started/SKILL.md", "agents/photo-reader.md"):
+        self.assertEqual(manifest["mcpServers"], "./fairy-goodmothers.mcpb")
+        for name in ("skills/inventory/SKILL.md", "skills/get-started/SKILL.md", "agents/photo-reader.md",
+                     "fairy-goodmothers.mcpb"):
             self.assertIn(name, names)
+        inner = zipfile.ZipFile(io.BytesIO(bundle.read("fairy-goodmothers.mcpb")))
+        self.assertEqual(json.loads(inner.read("store-identity.json")),
+                         json.loads((ROOT / "desktop" / "store-identity.json").read_text()))
 
     def test_bundle_carries_the_connection_program_and_store_identity(self):
         bundle = zipfile.ZipFile(next(p for p in installers() if p.suffix == ".mcpb"))
@@ -132,7 +136,13 @@ class InstallDirTest(unittest.TestCase):
             if path.suffix in (".mcpb", ".zip"):
                 with zipfile.ZipFile(io.BytesIO(data)) as archive:
                     for entry in archive.namelist():
-                        scan(f"{path.name}:{entry}", archive.read(entry))
+                        content = archive.read(entry)
+                        if entry.endswith(".mcpb"):  # the plugin's server bundle: look inside it too
+                            with zipfile.ZipFile(io.BytesIO(content)) as inner:
+                                for name in inner.namelist():
+                                    scan(f"{path.name}:{entry}:{name}", inner.read(name))
+                        else:
+                            scan(f"{path.name}:{entry}", content)
             else:
                 scan(path.name, data)
 

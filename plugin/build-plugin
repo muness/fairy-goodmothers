@@ -6,8 +6,12 @@ The ZIP is a standard Claude plugin with .claude-plugin/plugin.json at its root:
     skills/*/SKILL.md              get-started, inventory and update-sheet
     agents/photo-reader.md         Sonnet subagent that reads one photo's tags and returns a compact observation
     README.md, LICENSE
-It has no server: the tools come from the Fairy Goodmothers Desktop extension (.mcpb, server type "uv"),
-which Claude runs on Python it provides, and which Cowork loads too.
+    fairy-goodmothers.mcpb         the tool server (plugin.json "mcpServers" points at it), started by
+                                   server/start.sh (macOS, Linux) or server/start.ps1 (Windows, through
+                                   "platform_overrides"). Each finds or downloads uv (the version and checksums
+                                   Claude Desktop pins) and runs the server on a Python uv manages, so the
+                                   volunteer installs nothing. (Claude Code refuses MCPB server type "uv" in a
+                                   plugin, so the bundle's type is "binary" and the starter does uv's job.)
 
     python3 plugin/build-plugin [--out DIR] [--tree DIR] [--no-validate]
 
@@ -42,6 +46,49 @@ def _mcpb():
 MCPB = _mcpb()
 FIXED_TIME = MCPB.FIXED_TIME
 EXECUTABLE = ()
+SERVER_BUNDLE = "fairy-goodmothers.mcpb"
+STARTERS = ("start.sh", "start.ps1")
+
+
+def server_manifest():
+    """The plugin's server bundle: the Desktop extension's server, started by a uv starter script."""
+    desktop = json.loads((ROOT / "desktop" / "manifest.json").read_text(encoding="utf-8"))
+    keep = ("name", "display_name", "version", "description", "author", "license", "homepage", "repository",
+            "tools", "prompts", "keywords")
+    manifest = {"manifest_version": "0.3", **{k: desktop[k] for k in keep if k in desktop}}
+    manifest["server"] = {
+        "type": "binary",
+        "entry_point": "server/start.sh",
+        "mcp_config": {
+            "command": "/bin/sh",
+            "args": ["${__dirname}/server/start.sh"],
+            "env": {"PYTHONDONTWRITEBYTECODE": "1"},
+            "platform_overrides": {"win32": {
+                "command": "powershell.exe",
+                "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                         "-File", "${__dirname}/server/start.ps1"]}},
+        },
+    }
+    manifest["compatibility"] = {"platforms": ["darwin", "win32", "linux"]}
+    return manifest
+
+
+def server_bundle_bytes():
+    """The server bundle as a reproducible ZIP."""
+    import io
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
+        entries = [("manifest.json", (json.dumps(server_manifest(), indent=2) + "\n").encode())]
+        for source, name in MCPB.files():
+            if name not in ("manifest.json", "README.md", "pyproject.toml"):
+                entries.append((name, source.read_bytes()))
+        entries += [(f"server/{n}", (PLUGIN / "server" / n).read_bytes()) for n in STARTERS]
+        for name, data in entries:
+            info = zipfile.ZipInfo(name, FIXED_TIME)
+            info.external_attr = (0o755 if name.endswith(("start.sh", "fgm_server.py", "browser-recipes")) else 0o644) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            bundle.writestr(info, data)
+    return buffer.getvalue()
 
 
 def files():
@@ -52,8 +99,19 @@ def files():
         for path in sorted((PLUGIN / folder).rglob("*")):
             if path.is_file():
                 yield path, path.relative_to(PLUGIN).as_posix()
-    # No server here: Claude Code refuses an MCPB of server type "uv" inside a plugin, and only the Desktop
-    # extension gets Python from Claude. Cowork loads Desktop extensions, so the tools come from the .mcpb.
+    yield _server_bundle_file(), SERVER_BUNDLE
+
+
+_BUNDLE = None
+
+
+def _server_bundle_file():
+    global _BUNDLE
+    if _BUNDLE is None:
+        path = Path(tempfile.mkdtemp(prefix="fgm-plugin-")) / SERVER_BUNDLE
+        path.write_bytes(server_bundle_bytes())
+        _BUNDLE = path
+    return _BUNDLE
 
 
 def check(manifest):

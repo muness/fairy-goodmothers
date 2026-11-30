@@ -20,7 +20,7 @@ Say, in your own words and in no more than four sentences:
 
 Then check where she is: call `check_setup`.
 
-If there is no `check_setup` tool (no Fairy Goodmothers tools at all), the tools aren't available in this task. They come from the Fairy Goodmothers Desktop extension, which runs on her own computer next to Chrome. Usually the extension isn't installed yet: tell her to download `fairy-goodmothers-<version>.mcpb` from https://github.com/muness/fairy-goodmothers/tree/main/install (open the file, then **Download raw file**), double-click it, click **Install** in Claude, and then start a new Cowork task and ask again. Claude provides the Python it runs on, so there's nothing else to install. If she used Fairy Goodmothers before, her progress and her Chrome connection carry over: the extension finds both, so nothing is redone. If she has already installed it, the task may be running in the cloud, which can't reach her computer: she should start a new Cowork task in the Claude desktop app on her own computer. Don't describe setup steps you can't check.
+If there is no `check_setup` tool (no Fairy Goodmothers tools at all), the plugin's tool server didn't start in this task. It runs on her own computer, next to Chrome. The first time, it downloads uv and a Python for itself, so it needs an internet connection; nothing has to be installed by hand. Tell her, in plain words: check the internet connection, quit and reopen Claude, then start a new Cowork task in the Claude desktop app on her own computer (a task that runs in the cloud can't reach her computer) and ask again. If she used Fairy Goodmothers before, her progress and her Chrome connection carry over. Don't describe setup steps you can't check.
 
 ## 2. Setup, one step at a time
 

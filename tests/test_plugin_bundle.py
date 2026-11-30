@@ -1,7 +1,9 @@
-"""Build the Claude plugin (Cowork / Claude Code), unpack it, and run its server the way Claude would: the
-plugin.json mcpServers command with ${CLAUDE_PLUGIN_ROOT} and ${user_config.*} substituted. Synthetic data only.
+"""Build the Claude plugin (Cowork / Claude Code), unpack it and its server bundle, and run the server the way
+Claude Code would: the bundle's start command for this platform (sh, or PowerShell on Windows), which runs the
+server through uv on a Python uv manages. Synthetic data only.
 """
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -40,19 +42,37 @@ class PluginBundleTest(unittest.TestCase):
         with zipfile.ZipFile(cls.bundle) as archive:
             archive.extractall(cls.installed)
         cls.manifest = json.loads((cls.installed / ".claude-plugin" / "plugin.json").read_text())
+        cls.server = cls.tmp / "mcpb" / "fairy-goodmothers"
+        with zipfile.ZipFile(cls.installed / "fairy-goodmothers.mcpb") as archive:
+            archive.extractall(cls.server)
+        cls.server_manifest = json.loads((cls.server / "manifest.json").read_text())
+
+    def launch(self, data_dir, extra_env=None):
+        """Start the server with the bundle's command for this platform, as Claude Code does."""
+        config = dict(self.server_manifest["server"]["mcp_config"])
+        if sys.platform == "win32":
+            config.update(config["platform_overrides"]["win32"])
+        args = [substitute(a, {"__dirname": str(self.server)}) for a in config["args"]]
+        env = {**config.get("env", {}), "FGM_DATA_DIR": str(data_dir), **(extra_env or {})}
+        client = McpStdioClient(env=env, command=[config["command"]] + args)
+        self.addCleanup(client.close)
+        return client
 
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def test_layout_is_skills_and_agent_only_with_no_private_files(self):
+    def test_layout_has_skills_agent_server_bundle_and_no_private_files(self):
         names = set(zipfile.ZipFile(self.bundle).namelist())
-        for name in (".claude-plugin/plugin.json", "README.md", "LICENSE",
+        for name in (".claude-plugin/plugin.json", "README.md", "LICENSE", "fairy-goodmothers.mcpb",
                      "skills/inventory/SKILL.md", "skills/update-sheet/SKILL.md", "skills/get-started/SKILL.md",
                      "agents/photo-reader.md"):
             self.assertIn(name, names)
-        self.assertFalse([n for n in names if n.startswith("server/") or n.endswith(".mcpb")],
-                         "the tools come from the Desktop extension, not the plugin")
+        inner = set(zipfile.ZipFile(self.installed / "fairy-goodmothers.mcpb").namelist())
+        for name in ("manifest.json", "store-identity.json", "server/start.sh", "server/start.ps1",
+                     "server/fgm_server.py", "server/incremental_state.py", "server/enrichment.py",
+                     "server/fgm/tools.py", "server/vendor/browser_recipes/browser-recipes"):
+            self.assertIn(name, inner)
         self.assertNotIn("manifest.json", names, "the Desktop manifest belongs only in the .mcpb")
         self.assertFalse([n for n in names if "private" in n or n.endswith((".csv", ".xlsx", ".sqlite3", ".pyc"))])
         self.assertFalse([n for n in names if "neo_album" in n], "no bulk album download in the plugin")
@@ -61,8 +81,20 @@ class PluginBundleTest(unittest.TestCase):
         desktop = json.loads((ROOT / "desktop" / "manifest.json").read_text())
         self.assertEqual(self.manifest["name"], "fairy-goodmothers")
         self.assertEqual(self.manifest["version"], desktop["version"])
-        self.assertNotIn("mcpServers", self.manifest, "a plugin can't carry a uv server; the extension provides it")
-        self.assertEqual(desktop["server"]["type"], "uv")
+        self.assertEqual(self.manifest["mcpServers"], "./fairy-goodmothers.mcpb")
+        server = self.server_manifest["server"]
+        # Claude Code accepts python, node or binary here (not uv), so the starter script does uv's job.
+        self.assertEqual(server["type"], "binary")
+        self.assertEqual((server["mcp_config"]["command"], server["mcp_config"]["args"]),
+                         ("/bin/sh", ["${__dirname}/server/start.sh"]))
+        windows = server["mcp_config"]["platform_overrides"]["win32"]
+        self.assertEqual((windows["command"], windows["args"][-2:]), ("powershell.exe", ["-File", "${__dirname}/server/start.ps1"]))
+        self.assertEqual(self.server_manifest["version"], desktop["version"])
+        self.assertEqual([t["name"] for t in self.server_manifest["tools"]], [t["name"] for t in desktop["tools"]])
+        for script in ("start.sh", "start.ps1"):
+            text = (self.server / "server" / script).read_text()
+            self.assertIn("only-managed", text, "uv must never pick a system or Microsoft Store Python")
+            self.assertIn("0.9.7", text)
 
     def test_skills_and_agent_have_names_and_trigger_descriptions(self):
         for skill in ("get-started", "inventory", "update-sheet"):
@@ -97,3 +129,24 @@ class PluginBundleTest(unittest.TestCase):
             self.assertIn(f'"{stage}"', source, f"get-started names a stage the server never reports: {stage}")
         self.assertIn('"ready"', source)
 
+    @unittest.skipUnless(sys.platform == "win32" or shutil.which("uv"), "needs uv on PATH (Windows downloads it)")
+    def test_installed_server_runs_one_photo_end_to_end(self):
+        data = self.tmp / "inventory-p"
+        extra = {"BROWSER_RECIPES_BIN": str(FAKE_BRIDGE), "FAKE_BRIDGE_FIXTURE": str(FIXTURES / "mcp-account-album.json"),
+                 "FAKE_BRIDGE_LOG": str(self.tmp / "plugin-bridge.log")}
+        if sys.platform == "win32":
+            # Like a volunteer's PC: no uv anywhere, so the starter downloads it (checksum-checked) into a fresh
+            # LOCALAPPDATA, and uv gets its own Python.
+            extra["LOCALAPPDATA"] = str(self.tmp / "AppData" / "Local")
+            extra["PATH"] = os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep)
+                                            if p and not os.path.exists(os.path.join(p, "uv.exe")))
+        client = self.launch(data, extra)
+        init = client.initialize()
+        self.assertEqual(init["serverInfo"]["version"], self.manifest["version"])
+        setup = client.call("check_setup")["structuredContent"]
+        self.assertEqual(setup["inventory_folder"], str(data))
+        synced = client.call("sync_album", {"album_link": ALBUM})
+        self.assertFalse(synced["isError"], text_of(synced))
+        shown = client.call("view_photo", {"position": 1})
+        self.assertFalse(shown["isError"], text_of(shown))
+        self.assertEqual(len(images_of(shown)), 1)

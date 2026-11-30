@@ -1,8 +1,8 @@
 {
   "name": "fairy-goodmothers",
   "displayName": "Fairy Goodmothers Donation Intake",
-  "version": "0.3.10",
-  "description": "Skills and a photo reader for the Fairy Goodmothers donation intake. The tools come from the Fairy Goodmothers Claude Desktop extension (.mcpb), which runs on Python that Claude provides.",
+  "version": "0.3.11",
+  "description": "Turn a shared Google Photos donation album into a private inventory workbook (Excel) and CSV, one photo at a time, through Browser Recipes in your own signed-in Chrome. Nothing else to install: the tools run on a Python that uv sets up.",
   "author": {
     "name": "Fairy Goodmothers volunteers"
   },
@@ -15,5 +15,6 @@
     "donations",
     "excel",
     "csv"
-  ]
+  ],
+  "mcpServers": "./fairy-goodmothers.mcpb"
 }
