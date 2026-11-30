@@ -20,7 +20,7 @@ from xlsx_support import read as read_xlsx
 FAKES = ROOT / "tests" / "fakes"
 ALBUM = "https://photos.google.com/share/SYNTH-ALBUM-B"
 TOOL_NAMES = ["check_setup", "connect_browser", "sync_album", "list_pending", "view_photo", "save_observation",
-              "review_batch", "build_inventory_csv", "sheet_directions", "list_batches"]
+              "review_batch", "build_inventory_csv", "sheet_directions", "download_sheet_file", "update_sheet_file", "list_batches"]
 
 
 class DesktopServerTest(unittest.TestCase):

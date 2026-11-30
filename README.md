@@ -81,6 +81,14 @@ Every cell is stored as text, so tag numbers, barcodes and retailer IDs keep the
 
 To put rows into the charity's Google Sheet from the same chat, use the **Update the inventory Google Sheet** prompt. Claude reads the volunteer's own directions (`sheet_directions` creates `Google Sheets directions.md` in the inventory folder from a starting template, and she can edit it any time). It then uses Claude's Google Sheets connector, showing the proposed additions and conflicts before writing.
 
+The charity's inventory is usually an Excel file in Drive, and it stays one. With the file open in Google Sheets in Chrome, `download_sheet_file` saves it, unconverted, to `sheet-downloads/` in the inventory folder through the Browser Recipes Google Docs recipe. `update_sheet_file` then plans the changes against a tab, the tag-number header and a column mapping:
+- new dresses to add;
+- empty cells to fill;
+- conflicts, which are never written;
+- rows marked Check, which are held back.
+
+The plan writes nothing. After the volunteer approves it, the same call with `apply` and the plan's token saves an updated copy to `sheet-updates/`, plus a "not yet in the sheet" Markdown list of the held-back and conflicting dresses with their reasons. That copy changes only the one tab's XML and grows its ranges, and every other part of the file stays byte-identical. If two columns share a header, the mapping names the column letter, for example `Size (B)`. She uploads the copy with **Manage versions → Upload new version** on the same Drive file.
+
 Photo links work like the album's share link, so Claude doesn't repeat them in chat unless asked.
 
 ### Limits
@@ -114,7 +122,7 @@ Set `"env": {"FGM_DATA_DIR": "/some/folder"}` to use another folder. To use a se
 
 - `skills/inventory`: the volunteer's step-by-step workflow, ending with the workbook path, then the CSV path.
 - `agents/photo-reader.md` (`model: haiku`, allowed only `view_photo`): views one pending photo and returns a compact JSON observation. The main conversation saves it with `save_observation` before sending the next photo, so each photo is fetched once and the main conversation never sees the image. If the reader isn't available, the skill views photos directly.
-- `skills/update-sheet`: optional. It follows the volunteer's own `Google Sheets directions.md`.
+- `skills/update-sheet` (`context: fork`, `model: sonnet`): optional. It follows the volunteer's own `Google Sheets directions.md`. In Claude Code it runs as a forked helper on Sonnet that downloads her file and plans the update, then hands the plan and the exact write call back to the main conversation, which asks her and writes the copy. Cowork's support for `context: fork` and `model` isn't documented; if it runs the skill inline on her chosen model, the same steps still work, with Claude asking her directly.
 
 ```sh
 python3 plugin/build-plugin                 # → dist/fairy-goodmothers-plugin-<version>.zip (runs claude plugin validate --strict)

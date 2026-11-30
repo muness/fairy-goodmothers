@@ -35,7 +35,8 @@ def read(path):
                 ET.fromstring(archive.read("xl/_rels/workbook.xml.rels")).findall("p:Relationship", NS)}
         sheets = {}
         for sheet in book.find("m:sheets", NS):
-            part = "xl/" + rels[sheet.get(RID)]
+            target = rels[sheet.get(RID)]
+            part = target.lstrip("/") if target.startswith("/") else "xl/" + target
             root = ET.fromstring(archive.read(part))
             rows, types = [], set()
             for row in root.find("m:sheetData", NS):
@@ -45,7 +46,10 @@ def read(path):
                     index = _col(cell.get("r"))
                     values += [""] * (index - len(values))
                     v = cell.find("m:v", NS)
-                    values.append(strings[int(v.text)] if cell.get("t") == "s" else (v.text if v is not None else ""))
+                    if cell.get("t") == "inlineStr":
+                        values.append(_unescape("".join(t.text or "" for t in cell.iter("{%s}t" % NS["m"]))))
+                    else:
+                        values.append(strings[int(v.text)] if cell.get("t") == "s" else (v.text if v is not None else ""))
                 rows.append(values)
             links = {}
             rel_part = part.replace("worksheets/", "worksheets/_rels/") + ".rels"

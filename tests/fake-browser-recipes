@@ -5,7 +5,8 @@ Mimics the bridge contract the tools rely on: JSON result on stdout with
 exit 0, or {"error": {...}} on stdout with exit 1.
 
 Commands: tabs, catalog, run (recipes list-shared-album-photos and
-fetch-shared-album-photo). Every call is appended to FAKE_BRIDGE_LOG.
+fetch-shared-album-photo, and google-docs/download-original-file, which replies with the fixture's
+"downloads" entry for the tab). Every call is appended to FAKE_BRIDGE_LOG.
 FAKE_BRIDGE_FAIL_ONCE="ID1,ID2" makes the first fetch of those photo IDs fail
 (the failure is remembered in FAKE_BRIDGE_LOG's directory); FAKE_BRIDGE_FETCH_FAIL
 makes every fetch of those IDs fail. FAKE_BRIDGE_IMAGE=path.jpg serves that JPEG instead of the tiny
@@ -55,6 +56,15 @@ elif command == "catalog":
     default = [{"id": "google-photos", "recipes": [{"id": "list-shared-album-photos"}]}] if any(
         "google-photos" in t.get("adapterIds", []) for t in fixture["tabs"]) else []
     reply = {"result": fixture.get("catalog", default)}
+elif command == "run" and args["adapterId"] == "google-docs":
+    download = (fixture.get("downloads") or {}).get(str(args["tabId"]))
+    if args["recipeId"] != "download-original-file" or "download-original-file" not in json.dumps(
+            fixture.get("catalog", [])):
+        reply = {"error": {"code": "RECIPE_NOT_FOUND", "message": args["recipeId"]}}
+    elif download is None:
+        reply = {"error": {"code": "TAB_NOT_FOUND", "message": "No such tab."}}
+    else:
+        reply = download
 elif command == "run":
     assert args["adapterId"] == "google-photos", args
     if args["recipeId"] == "list-shared-album-photos":

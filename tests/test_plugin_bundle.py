@@ -81,6 +81,8 @@ class PluginBundleTest(unittest.TestCase):
             self.assertGreater(len(meta["description"].strip()), 60)
         agent = frontmatter(self.installed / "agents" / "photo-reader.md")
         self.assertEqual(agent["name"].strip(), "photo-reader")
+        sheet = frontmatter(self.installed / "skills" / "update-sheet" / "SKILL.md")
+        self.assertEqual((sheet["context"].strip(), sheet["model"].strip()), ("fork", "sonnet"))
 
     def test_skills_name_only_tools_the_server_has(self):
         sys.path.insert(0, str(ROOT / "desktop" / "server"))

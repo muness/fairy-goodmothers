@@ -17,6 +17,8 @@ from urllib.parse import urlparse
 ADAPTER_ID = "google-photos"
 RECIPE_ID = "list-shared-album-photos"
 FETCH_RECIPE_ID = "fetch-shared-album-photo"
+DOCS_ADAPTER_ID = "google-docs"
+DOWNLOAD_RECIPE_ID = "download-original-file"
 TIMEOUT = 120
 BUNDLED_CLI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vendor", "browser_recipes",
                            "browser-recipes")
@@ -218,3 +220,74 @@ def label_time(label):
         return datetime(int(year), _MONTHS.index(month) + 1, int(day), hour, int(minute), int(second or 0))
     except ValueError:
         return None
+
+
+DOWNLOAD_ERRORS = {
+    "PERMISSION_REQUIRED": "Browser Recipes doesn't have site access for Google Docs, Sheets and Slides yet. In "
+                           "Browser Recipes → Settings → Site access, grant it (it covers docs.google.com and "
+                           "Drive's download address, drive.usercontent.google.com).",
+    "OPERATION_DISABLED": "Browser Recipes isn't allowed to read documents on Google Docs or Drive's download "
+                          "address. In Browser Recipes settings, turn on \"Read documents and attachments\" for "
+                          "docs.google.com and drive.usercontent.google.com.",
+    "FILE_UNAVAILABLE": "Google Drive didn't hand over the file. Either it's a Google Sheet rather than an Excel file "
+                        "(then use the Google Sheets connector), or the signed-in Google account can't download it.",
+    "PATH_NOT_ALLOWED": "The Google tab isn't showing a file. Open the inventory spreadsheet itself, then try again.",
+    "ORIGIN_CHANGED": "The tab moved to another page while the file was downloading. Open the spreadsheet again and "
+                      "retry.",
+    "OUTPUT_TOO_LARGE": "The file is larger than Browser Recipes can hand over (8 MB). Download it from Drive by "
+                        "hand instead.",
+}
+
+
+def _has_download_recipe(catalog):
+    for adapter in catalog if isinstance(catalog, list) else []:
+        if isinstance(adapter, dict) and adapter.get("id", adapter.get("adapterId")) == DOCS_ADAPTER_ID:
+            return DOWNLOAD_RECIPE_ID in json.dumps(adapter.get("recipes", []))
+    return False
+
+
+def download_open_file(cli, tab_id=None):
+    """Download the original file open in a Google Docs, Sheets or Slides tab. Returns (tab_id, name, bytes, mime).
+
+    The browser fetches the file with its own Google session; nothing is converted. The CLI's tab list has no
+    addresses, so without a tab ID exactly one Google Docs/Sheets/Slides tab must be open.
+    """
+    if tab_id is None:
+        tabs = call(cli, "tabs", {})
+        candidates = [t.get("tabId") for t in (tabs if isinstance(tabs, list) else [])
+                      if DOCS_ADAPTER_ID in (t.get("adapterIds") or [])]
+        if not candidates:
+            if not _has_download_recipe(call(cli, "catalog", {})):
+                raise BridgeError("Browser Recipes doesn't have the 'Google Docs, Sheets and Slides' recipes yet. In "
+                                  "Browser Recipes → Settings → Community catalog, install them, then grant site "
+                                  "access when it asks.")
+            raise BridgeError("No Google Sheets tab is open in the browser Browser Recipes uses. Open the inventory "
+                              "spreadsheet from Google Drive there, then try again.")
+        if len(candidates) > 1:
+            raise BridgeError(f"{len(candidates)} Google Docs, Sheets or Slides tabs are open, and I can't tell which "
+                              "one is the inventory. Close the others, keeping only the inventory spreadsheet, then "
+                              "try again.")
+        tab_id = candidates[0]
+    try:
+        result = call(cli, "run", {"tabId": tab_id, "adapterId": DOCS_ADAPTER_ID, "recipeId": DOWNLOAD_RECIPE_ID,
+                                   "inputs": {}})
+    except BridgeError as error:
+        text = str(error)
+        for code, explanation in DOWNLOAD_ERRORS.items():
+            if code in text:
+                raise BridgeError(f"{explanation} ({code})")
+        if "RECIPE_NOT_FOUND" in text or "ADAPTER_NOT_FOUND" in text or "UNKNOWN_RECIPE" in text:
+            raise BridgeError("Browser Recipes doesn't have the 'Download the original file' recipe yet. In Browser "
+                              "Recipes → Settings → Community catalog, install or update Google Docs, Sheets and "
+                              "Slides, then try again.")
+        raise
+    file = (result.get("outputs") or {}).get("file") if isinstance(result, dict) else None
+    if not isinstance(file, dict) or not isinstance(file.get("base64"), str):
+        raise BridgeError("The browser didn't return a file. Make sure the spreadsheet is open, then try again.")
+    try:
+        data = base64.b64decode(file["base64"], validate=True)
+    except (ValueError, binascii.Error):
+        raise BridgeError("The browser returned a damaged file. Try again.")
+    if not data:
+        raise BridgeError("The browser returned an empty file. Try again.")
+    return tab_id, str(file.get("name") or "inventory.xlsx"), data, file.get("mimeType") or "application/octet-stream"

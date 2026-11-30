@@ -7,7 +7,7 @@ This plugin turns a shared Google Photos album of donated dresses into a private
 | Part | What it does |
 | --- | --- |
 | **inventory** skill | Paste an album link (or say "continue the donation album"). Claude goes through the photos still to do one at a time, records what the dress tags say, and builds the workbook. |
-| **update-sheet** skill | Puts the latest inventory rows into the charity's Google Sheet, following your own directions. Shows every addition and conflict before writing. |
+| **update-sheet** skill | Puts the latest inventory rows into the charity's own spreadsheet, following your own directions. For the Excel file in Drive, Claude adds new dresses and fills empty cells in a copy, never changes a cell that has a value, and shows every addition and conflict before writing. You then upload the copy as a new version of the same Drive file. |
 | **photo-reader** agent | Views one photo and reads its tags, so the main conversation doesn't see each picture too. It's set to run on Haiku, a smaller model. Claude Code honors that setting. Cowork's docs don't say whether it does. |
 | Local server | The same Fairy Goodmothers tools as the Desktop extension, with the Browser Recipes connection program included. Standard-library Python 3.9+, so nothing else is installed. |
 
@@ -15,7 +15,7 @@ This plugin turns a shared Google Photos album of donated dresses into a private
 
 - A computer with Google Chrome, signed in to the Google account the donation albums are shared with.
 - **Browser Recipes** from the Chrome Web Store. Claude walks you through adding and connecting it the first time. Its store listing is still waiting for Google's review: until it's published, setup stops at "publisher pending".
-- For the Sheet: Claude's **Google Drive** connector, connected in Claude's settings.
+- For the spreadsheet: open the Excel file from Drive in Chrome (it opens in Google Sheets) and Claude downloads it, unconverted, through Browser Recipes. This needs the Google Docs recipes and their site access; Claude tells you if they're missing. Afterwards, right-click that same file in Drive and choose **File information → Manage versions → Upload new version** to put the updated copy in. The file keeps its link, its name and its format. Uploading it into the folder instead makes a second file and leaves the original unchanged. (A Google Sheet works through Claude's Google Sheets connector instead.)
 - Choose your inventory folder (default `Documents/Fairy Goodmothers`) as the folder Cowork works in, so Claude can read the inventory file when updating the Sheet.
 
 ## Your files
