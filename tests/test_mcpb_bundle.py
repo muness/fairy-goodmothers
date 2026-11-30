@@ -96,8 +96,9 @@ class BundleTest(unittest.TestCase):
         self.assertFalse(saved["isError"], text_of(saved))
         built = client.call("build_inventory_csv", {"enrich": False})
         self.assertFalse(built["isError"], text_of(built))
-        self.assertTrue(Path(built["structuredContent"]["file"]).is_relative_to(data)
-                        if hasattr(Path, "is_relative_to") else str(data) in built["structuredContent"]["file"])
+        # resolve(): on Windows the temp folder may be a short name (RUNNER~1) and the server reports the long one.
+        built_file, folder = Path(built["structuredContent"]["file"]).resolve(), data.resolve()
+        self.assertTrue(built_file.is_relative_to(folder) if hasattr(Path, "is_relative_to") else str(folder) in str(built_file))
         self.assertTrue((data / "intake.sqlite3").exists())
 
 
