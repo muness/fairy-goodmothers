@@ -12,8 +12,8 @@ For Claude, pick **one** file, depending on where she works:
 
 | File | Use it in | What it is |
 | --- | --- | --- |
-| [`fairy-goodmothers-plugin-0.3.5.zip`](fairy-goodmothers-plugin-0.3.5.zip) | **Cowork** | The Claude plugin: the `/fairy-goodmothers:inventory` skill, a `photo-reader` agent that reads each photo's tags on Sonnet, and the same local tool server as the extension |
-| [`fairy-goodmothers-0.3.5.mcpb`](fairy-goodmothers-0.3.5.mcpb) | **Claude Desktop chats** | The Claude Desktop extension: the same tool server, with the workflow built into its instructions and prompts |
+| [`fairy-goodmothers-plugin-0.3.6.zip`](fairy-goodmothers-plugin-0.3.6.zip) | **Cowork** | The Claude plugin: the `/fairy-goodmothers:inventory` skill, a `photo-reader` agent that reads each photo's tags on Sonnet, and the same local tool server as the extension |
+| [`fairy-goodmothers-0.3.6.mcpb`](fairy-goodmothers-0.3.6.mcpb) | **Claude Desktop chats** | The Claude Desktop extension: the same tool server, with the workflow built into its instructions and prompts |
 | [`SHA256SUMS`](SHA256SUMS) | | Checksums. Run `shasum -a 256 -c SHA256SUMS` here to check a download |
 
 Both include the Browser Recipes connection program from [open-horizon-labs/browser-recipes @ `aef8dab`](https://github.com/open-horizon-labs/browser-recipes/commit/aef8daba1459ec9c83a402653ab2d19323f22034) (Apache-2.0). The project itself is Apache-2.0 ([LICENSE](../LICENSE)). To download a file, open it on GitHub and choose **Download raw file**.
@@ -26,8 +26,8 @@ You need a Mac with Google Chrome and Claude Desktop, signed in to the Google ac
 
 1. **Install in Claude**, one of these:
    - **Cowork (plugin), from the marketplace.** In the Claude desktop app, go to **Customize → Plugins → Add marketplace**, type `muness/fairy-goodmothers`, and install **fairy-goodmothers**. Turning on **Sync automatically** for that marketplace brings later fixes without another install. Then start a Cowork task and say "Help me get started with Fairy Goodmothers": the `get-started` skill walks her through setup as numbered steps.
-   - **Cowork (plugin), from the file.** Go to **Customize → Plugins → Add → Upload plugin** and choose `fairy-goodmothers-plugin-0.3.5.zip`. The inventory folder is `Documents/Fairy Goodmothers`. Cowork doesn't ask for plugin settings, so that default is what it uses. Run the inventory in a Cowork task on her own Mac: the tool server runs on the Mac, outside Cowork's virtual machine, and that's how it reaches Chrome.
-   - **Claude Desktop chats (extension).** Double-click `fairy-goodmothers-0.3.5.mcpb`. Claude Desktop opens it. Click **Install**, and keep the suggested inventory folder (`Documents/Fairy Goodmothers`) or pick another.
+   - **Cowork (plugin), from the file.** Go to **Customize → Plugins → Add → Upload plugin** and choose `fairy-goodmothers-plugin-0.3.6.zip`. The inventory folder is `Documents/Fairy Goodmothers`. Cowork doesn't ask for plugin settings, so that default is what it uses. Run the inventory in a Cowork task on her own Mac: the tool server runs on the Mac, outside Cowork's virtual machine, and that's how it reaches Chrome.
+   - **Claude Desktop chats (extension).** Double-click `fairy-goodmothers-0.3.6.mcpb`. Claude Desktop opens it. Click **Install**, and keep the suggested inventory folder (`Documents/Fairy Goodmothers`) or pick another.
 
    If macOS asks to install the "command line developer tools", click **Install**. They provide the Python the tools run on.
 2. **Start with the album link.** In Cowork, type `/fairy-goodmothers:inventory` followed by the album link, or just paste the link and ask Claude to catalog the album. In a Desktop chat, say:

@@ -51,7 +51,7 @@ When the first photos are saved, tell her how many dresses are recorded so far a
 
 ## Later, when she asks
 
-- **The charity's spreadsheet:** use the update-sheet skill. It needs the Google Docs recipes in Browser Recipes; the tools say what's missing.
+- **The charity's spreadsheet:** use the update-sheet skill. It needs the Google Docs recipes in Browser Recipes; the tools say what's missing. Connecting Google Drive in Claude's connectors is optional and helps: Claude can then find her file and confirm that her upload went in as a new version.
 - **Another album:** paste its link. Each album is its own batch, and work is saved after every photo, so she can stop any time and say "continue the donation album" later.
 
 Don't quote photo links, album IDs, or file contents unless she asks.
