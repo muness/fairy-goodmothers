@@ -287,9 +287,56 @@ class WindowsSetupTest(Fixture):
         self.assertTrue(other.exists(), "the other program's file is left alone")
         self.assertNotEqual(Path(self.registered()), other)
 
+    def test_connection_needs_redoing_only_when_its_python_is_gone(self):
+        self.chrome()
+        onboarding.connect()
+        self.assertTrue(onboarding.launcher_python())
+        self.assertEqual(self.stage()["stage"], "connection_off")
+        launcher = onboarding.launcher_path()
+        launcher.write_text(launcher.read_text().replace(sys.executable, str(self.tmp / "gone" / "python.exe")))
+        self.assertEqual(onboarding.launcher_python(), str(self.tmp / "gone" / "python.exe"))
+        self.assertEqual(self.stage()["stage"], "connection_outdated")
+
     def test_launcher_escapes_percent_signs(self):
         text = onboarding.launcher_text("C:/Py 100%/python.exe", "C:/x/browser-recipes")
         self.assertIn('"C:/Py 100%%/python.exe"', text)
+
+
+class SwitchFromPluginServerTest(Fixture):
+    """Moving from the Cowork plugin's own server (up to 0.3.8) to the Desktop extension keeps everything."""
+
+    def stage(self):
+        return onboarding.assess(None)
+
+    def test_extension_default_folder_continues_earlier_progress(self):
+        from fgm import intake
+        earlier = self.home / "Documents" / "Fairy Goodmothers"
+        earlier.mkdir(parents=True)
+        (earlier / "intake.sqlite3").write_bytes(b"")
+        fresh = self.tmp / "OneDrive" / "Documents" / "Fairy Goodmothers"  # Claude's Documents, elsewhere
+        with mock.patch.dict(os.environ, {"FGM_DATA_DIR": str(fresh)}):
+            self.assertEqual(intake.data_dir(), earlier)
+            client = McpStdioClient(env={**self.env, "FGM_DATA_DIR": str(fresh)})
+            self.clients.append(client)
+            client.initialize()
+            setup = client.call("check_setup")
+            self.assertIn("Using the progress already saved in", text_of(setup))
+            self.assertEqual(setup["structuredContent"]["inventory_folder"], str(earlier))
+        (fresh / "intake.sqlite3").parent.mkdir(parents=True)
+        (fresh / "intake.sqlite3").write_bytes(b"")
+        with mock.patch.dict(os.environ, {"FGM_DATA_DIR": str(fresh)}):
+            self.assertEqual(intake.data_dir(), fresh, "a folder with its own progress is used as is")
+        chosen = self.tmp / "My dresses"
+        with mock.patch.dict(os.environ, {"FGM_DATA_DIR": str(chosen)}):
+            self.assertEqual(intake.data_dir(), chosen, "a folder she named herself is never second-guessed")
+
+    def test_connection_carries_over_until_its_python_is_gone(self):
+        self.chrome()
+        onboarding.connect()
+        self.assertEqual(self.stage()["stage"], "connection_off", "same connection: nothing to redo")
+        launcher = onboarding.launcher_path()
+        launcher.write_text(launcher.read_text().replace(sys.executable, str(self.tmp / "gone" / "python3")))
+        self.assertEqual(self.stage()["stage"], "connection_outdated", "its Python was removed: reconnect")
 
 
 class ConversationTest(Fixture):

@@ -156,6 +156,11 @@ def check_setup(args, ctx):
     else:
         lines = [_setup_text(browser, "Browser setup (stage: " + browser["stage"] + "):")]
         lines += [f"- {p}" for p in problems]
+    configured = os.environ.get("FGM_DATA_DIR", "").strip()
+    if configured and not configured.startswith("${") and Path(configured).expanduser() != data:
+        lines.append(f"Using the progress already saved in {data} (from the earlier plugin), so nothing done so far "
+                     "is lost.")
+        report["inventory_folder_note"] = "continuing earlier progress"
     lines += [f"Inventory folder: {data}", f"Retailer lookup: {enrichment}",
               f"Image tool: {tool or 'none (photos show at normal size; zoom needs sips, ImageMagick or Pillow)'}"]
     return text_result("\n".join(lines), structured=report)
