@@ -1,6 +1,6 @@
 # Install the Fairy Goodmothers donation intake
 
-> **Browser Recipes is in the Chrome Web Store** as an unlisted extension ([listing](https://chromewebstore.google.com/detail/lgddpblpdcbipdfbpnchigiiphakkohd)). Version 0.1.0 is published and covers the album. Downloading the charity's Excel file from Drive needs 0.2.0, which adds the Google Docs and Google Drive recipes; it was submitted on 2026-11-30 and publishes automatically once Google approves it. Until then, she can download the file from Drive herself.
+> **Browser Recipes is in the Chrome Web Store** as an unlisted extension ([listing](https://chromewebstore.google.com/detail/lgddpblpdcbipdfbpnchigiiphakkohd)). Version 0.2.0 is published: it covers the album and, with its Google Docs and Google Drive recipes, downloads the charity's Excel file from Drive. Chrome updates an earlier install on its own.
 
 A volunteer needs two normal installs, one in Claude and one in Chrome. Claude walks her through the Chrome one from the same chat. There's no Terminal, no files to edit, and nothing to load by hand.
 
