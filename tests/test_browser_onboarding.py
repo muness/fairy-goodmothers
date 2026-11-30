@@ -215,6 +215,83 @@ class StagesTest(Fixture):
         self.assertEqual(self.stage()["stage"], "connection_outdated")
 
 
+class WindowsSetupTest(Fixture):
+    """The same setup on Windows: Chrome under %LOCALAPPDATA%, the connection found through the registry."""
+
+    def setUp(self):
+        super().setUp()
+        self.local = self.tmp / "AppData" / "Local"
+        self.registry = self.tmp / "registry.json"
+        extra = {"FGM_TEST_PLATFORM": "win32", "LOCALAPPDATA": str(self.local), "FGM_TEST_REGISTRY": str(self.registry),
+                 # A runner (or a developer's PC) may have Chrome installed: look only in the fake folders.
+                 "PROGRAMFILES": str(self.tmp / "Program Files"), "PROGRAMFILES(X86)": str(self.tmp / "Program Files (x86)")}
+        self.env.update(extra)
+        patch = mock.patch.dict(os.environ, extra)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def chrome(self, profiles=("Default",), with_extension=("Default",)):
+        base = self.local / "Google" / "Chrome" / "User Data"
+        for folder in profiles:
+            (base / folder).mkdir(parents=True, exist_ok=True)
+        (base / "Local State").write_text(json.dumps({"profile": {"info_cache": {f: {"name": f} for f in profiles}}}))
+        for folder in with_extension:
+            version = base / folder / "Extensions" / EXT_ID / "1.2.0_0"
+            version.mkdir(parents=True)
+            (version / "manifest.json").write_text("{}")
+        return base
+
+    def stage(self):
+        return onboarding.assess(None)
+
+    def registered(self):
+        data = json.loads(self.registry.read_text()) if self.registry.exists() else {}
+        return data.get("Software\\Google\\Chrome\\NativeMessagingHosts\\" + HOST)
+
+    def test_stages_on_windows(self):
+        self.assertEqual(self.stage()["stage"], "chrome_missing")
+        self.chrome(with_extension=())
+        self.assertEqual(self.stage()["stage"], "extension_missing")
+
+    def test_connect_writes_the_manifest_and_one_registry_entry(self):
+        base = self.chrome()
+        steps = onboarding.plan()
+        self.assertEqual(steps["registry_key"], "HKEY_CURRENT_USER\\Software\\Google\\Chrome\\NativeMessagingHosts\\" + HOST)
+        self.assertIn("Windows user settings", onboarding.describe(steps))
+        self.assertIsNone(self.registered(), "planning writes nothing")
+        onboarding.connect()
+        folder = self.local / "Fairy Goodmothers" / "browser-connection"
+        self.assertEqual(Path(self.registered()), folder / f"{HOST}.json")
+        manifest = json.loads((folder / f"{HOST}.json").read_text())
+        self.assertEqual(manifest["allowed_origins"], [f"chrome-extension://{EXT_ID}/"])
+        self.assertEqual(Path(manifest["path"]), folder / "native-host.bat")
+        launcher = (folder / "native-host.bat").read_text()
+        self.assertTrue(launcher.startswith("@echo off"))
+        self.assertIn('"' + str(folder / "browser-recipes") + '" %*', launcher)
+        self.assertFalse((base / "NativeMessagingHosts").exists(), "nothing is written under Chrome's folder")
+        self.assertEqual(self.stage()["stage"], "connection_off")
+        self.assertTrue(onboarding.plan()["already_current"])
+
+    def test_another_programs_registration_is_backed_up_and_replaced(self):
+        self.chrome()
+        other = self.tmp / "elsewhere.json"
+        other.write_text(json.dumps({"name": HOST, "path": "C:/other/host.exe",
+                                     "allowed_origins": [f"chrome-extension://{'p' * 32}/"]}))
+        self.registry.write_text(json.dumps({"Software\\Google\\Chrome\\NativeMessagingHosts\\" + HOST: str(other)}))
+        self.assertEqual(self.stage()["stage"], "connection_missing")
+        self.assertTrue(onboarding.plan()["replaces_existing"])
+        done = onboarding.connect()
+        backup = json.loads(Path(done["backup"]).read_text())
+        self.assertEqual(backup["registered_manifest"], str(other))
+        self.assertIn("C:/other/host.exe", backup["content"])
+        self.assertTrue(other.exists(), "the other program's file is left alone")
+        self.assertNotEqual(Path(self.registered()), other)
+
+    def test_launcher_escapes_percent_signs(self):
+        text = onboarding.launcher_text("C:/Py 100%/python.exe", "C:/x/browser-recipes")
+        self.assertIn('"C:/Py 100%%/python.exe"', text)
+
+
 class ConversationTest(Fixture):
     """The volunteer's path through the tools, starting with just the album link."""
 
@@ -342,6 +419,77 @@ class BundledConnectionTest(Fixture):
         self.assertEqual(len(fetches), 1)
         self.assertEqual(fetches[0]["args"]["inputs"], {"photo-url": f"{ALBUM}/photo/SYNTH-C1"})
         self.assertFalse((self.tmp / "inventory" / "pending-album.json").exists(), "saved link used up")
+
+
+@unittest.skipUnless(sys.platform == "win32", "needs real Windows: registry, .bat launcher, named pipes")
+class RealWindowsTest(unittest.TestCase):
+    """On Windows only: connect_browser writes a real per-user registry entry and a .bat launcher; a simulated
+    extension starts the bundled host through that launcher, and the server talks to it over its named pipe."""
+
+    HOST = "org.example.fgm_windows_test"  # a test-only connection name, so a real one is never touched
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.local = self.tmp / "AppData" / "Local"
+        self.identity = identity(self.tmp / "identity.json", native_host_name=self.HOST)
+        self.env = {"LOCALAPPDATA": str(self.local), "FGM_STORE_IDENTITY": str(self.identity),
+                    "FGM_DATA_DIR": str(self.tmp / "inventory")}
+        patch = mock.patch.dict(os.environ, self.env)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(self._remove_key)
+        base = self.local / "Google" / "Chrome" / "User Data" / "Default" / "Extensions" / EXT_ID / "1.2.0_0"
+        base.mkdir(parents=True)
+        (base / "manifest.json").write_text("{}")
+
+    def _remove_key(self):
+        import winreg
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, onboarding.registry_key(self.HOST))
+        except OSError:
+            pass
+
+    def test_bundled_client_fails_fast_without_a_connection(self):
+        from fgm import bridge
+        try:
+            done = subprocess.run(bridge.find_cli() + ["catalog", "{}"], capture_output=True, text=True,
+                                  timeout=30, env={**os.environ, **self.env}, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired as error:
+            self.fail(f"the client hung with nothing listening: {error.stdout!r} {error.stderr!r}")
+        self.assertIn("Bridge disconnected", done.stdout + done.stderr)
+
+    def test_registry_launcher_and_pipe_carry_a_session(self):
+        import winreg
+        client = McpStdioClient(env=self.env)
+        self.addCleanup(client.close)
+        client.initialize()
+        try:
+            first = client.call("sync_album", {"album_link": ALBUM})
+        except Exception:  # noqa: BLE001 — show what the server said while it hung
+            self.fail("sync_album didn't answer; server stderr:\n" + "".join(client.stderr[-40:]))
+        self.assertEqual(first["structuredContent"]["stage"], "connection_missing", text_of(first))
+        connected = client.call("connect_browser", {"confirm": True})
+        self.assertEqual(connected["structuredContent"]["status"], "connected", text_of(connected))
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, onboarding.registry_key(self.HOST)) as key:
+            registered = Path(winreg.QueryValueEx(key, "")[0])
+        manifest = json.loads(registered.read_text())
+        self.assertEqual(Path(manifest["path"]).name, "native-host.bat")
+        extension = FakeExtension(Path(manifest["path"]), {**os.environ, **self.env})
+        self.addCleanup(extension.close)
+        stage = None
+        for _ in range(100):
+            stage = client.call("check_setup")["structuredContent"]["browser"]["stage"]
+            if stage == "ready":
+                break
+            threading.Event().wait(0.1)
+        self.assertEqual(stage, "ready")
+        synced = client.call("sync_album")
+        self.assertFalse(synced["isError"], text_of(synced))
+        self.assertEqual(synced["structuredContent"]["listed_now"], 2)
+        shown = client.call("view_photo", {"position": 1})
+        self.assertFalse(shown["isError"], text_of(shown))
+        self.assertEqual(len(images_of(shown)), 1)
 
 
 class VendoredBridgeTest(unittest.TestCase):

@@ -1,6 +1,6 @@
 # Install the Fairy Goodmothers donation intake
 
-> **Browser Recipes is in the Chrome Web Store** as an unlisted extension ([listing](https://chromewebstore.google.com/detail/lgddpblpdcbipdfbpnchigiiphakkohd)). Version 0.1.0 is published and covers the album. Downloading the charity's Excel file from Drive needs 0.2.0, which adds the Google Docs and Google Drive recipes; it was submitted on 2026-11-30 and publishes automatically once Google approves it. Until then, she can download the file from Drive herself.
+> **Browser Recipes is in the Chrome Web Store** as an unlisted extension ([listing](https://chromewebstore.google.com/detail/lgddpblpdcbipdfbpnchigiiphakkohd)). Version 0.2.0 is published: it covers the album and, with its Google Docs and Google Drive recipes, downloads the charity's Excel file from Drive. Chrome updates an earlier install on its own.
 
 A volunteer needs two normal installs, one in Claude and one in Chrome. Claude walks her through the Chrome one from the same chat. There's no Terminal, no files to edit, and nothing to load by hand.
 
@@ -8,8 +8,8 @@ For Claude, pick **one** file, depending on where she works:
 
 | File | Use it in | What it is |
 | --- | --- | --- |
-| [`fairy-goodmothers-plugin-0.3.7.zip`](fairy-goodmothers-plugin-0.3.7.zip) | **Cowork** | The Claude plugin: the `/fairy-goodmothers:inventory` skill, a `photo-reader` agent that reads each photo's tags on Sonnet, and the same local tool server as the extension |
-| [`fairy-goodmothers-0.3.7.mcpb`](fairy-goodmothers-0.3.7.mcpb) | **Claude Desktop chats** | The Claude Desktop extension: the same tool server, with the workflow built into its instructions and prompts |
+| [`fairy-goodmothers-plugin-0.3.8.zip`](fairy-goodmothers-plugin-0.3.8.zip) | **Cowork** | The Claude plugin: the `/fairy-goodmothers:inventory` skill, a `photo-reader` agent that reads each photo's tags on Sonnet, and the same local tool server as the extension |
+| [`fairy-goodmothers-0.3.8.mcpb`](fairy-goodmothers-0.3.8.mcpb) | **Claude Desktop chats** | The Claude Desktop extension: the same tool server, with the workflow built into its instructions and prompts |
 | [`SHA256SUMS`](SHA256SUMS) | | Checksums. Run `shasum -a 256 -c SHA256SUMS` here to check a download |
 
 Both include the Browser Recipes connection program from [open-horizon-labs/browser-recipes @ `aef8dab`](https://github.com/open-horizon-labs/browser-recipes/commit/aef8daba1459ec9c83a402653ab2d19323f22034) (Apache-2.0). The project itself is Apache-2.0 ([LICENSE](../LICENSE)). To download a file, open it on GitHub and choose **Download raw file**.
@@ -18,14 +18,14 @@ Don't install both. Cowork also loads Desktop extensions, so with both installed
 
 ## What the volunteer does
 
-You need a Mac with Google Chrome and Claude Desktop, signed in to the Google account the donation albums are shared with.
+You need a Mac or a Windows PC with Google Chrome and Claude Desktop, signed in to the Google account the donation albums are shared with.
 
 1. **Install in Claude**, one of these:
    - **Cowork (plugin), from the marketplace.** In the Claude desktop app, go to **Customize → Plugins → Add marketplace**, type `muness/fairy-goodmothers`, and install **fairy-goodmothers**. Turning on **Sync automatically** for that marketplace brings later fixes without another install. Then start a Cowork task and say "Help me get started with Fairy Goodmothers": the `get-started` skill walks her through setup as numbered steps.
-   - **Cowork (plugin), from the file.** Go to **Customize → Plugins → Add → Upload plugin** and choose `fairy-goodmothers-plugin-0.3.7.zip`. The inventory folder is `Documents/Fairy Goodmothers`. Cowork doesn't ask for plugin settings, so that default is what it uses. Run the inventory in a Cowork task on her own Mac: the tool server runs on the Mac, outside Cowork's virtual machine, and that's how it reaches Chrome.
-   - **Claude Desktop chats (extension).** Double-click `fairy-goodmothers-0.3.7.mcpb`. Claude Desktop opens it. Click **Install**, and keep the suggested inventory folder (`Documents/Fairy Goodmothers`) or pick another.
+   - **Cowork (plugin), from the file.** Go to **Customize → Plugins → Add → Upload plugin** and choose `fairy-goodmothers-plugin-0.3.8.zip`. The inventory folder is `Documents/Fairy Goodmothers`. Cowork doesn't ask for plugin settings, so that default is what it uses. Run the inventory in a Cowork task on her own computer: the tool server runs there, outside Cowork's virtual machine, and that's how it reaches Chrome.
+   - **Claude Desktop chats (extension).** Double-click `fairy-goodmothers-0.3.8.mcpb`. Claude Desktop opens it. Click **Install**, and keep the suggested inventory folder (`Documents/Fairy Goodmothers`) or pick another.
 
-   If macOS asks to install the "command line developer tools", click **Install**. They provide the Python the tools run on.
+   If macOS asks to install the "command line developer tools", click **Install**. They provide the Python the tools run on. On Windows, install Python 3 from the Microsoft Store first (open the Store and search for "Python 3"). The tools run on it, through its `python3` command; a Python from python.org doesn't provide that command.
 2. **Start with the album link.** In Cowork, type `/fairy-goodmothers:inventory` followed by the album link, or just paste the link and ask Claude to catalog the album. In a Desktop chat, say:
 
    > Catalog this donation album: https://photos.google.com/share/…
@@ -62,7 +62,7 @@ Checked here, on Linux with the Claude Code CLI, not in the Cowork app:
 - `claude plugin validate --strict` passes on the ZIP's contents.
 - `claude -p --plugin-dir` loads the ZIP. It starts the server over stdio and runs the skill with a synthetic album and tag picture. The photo is fetched once, the `photo-reader` runs on its own model and reads the tag, and the main conversation saves the reading and builds the workbook.
 
-A Mac install through the Cowork app hasn't been tested.
+An install through the Cowork app on a Mac or Windows PC hasn't been tested.
 
 **Team or Enterprise:** an owner can turn off **User-created skills**, which removes **Upload plugin** from members' **Add** menu, or turn off **Skills**, which turns off plugins. An owner can instead publish the plugin in the organization's private marketplace ([admin docs](https://claude.com/docs/plugins/admin.md)). If the organization turns on the `requireCoworkFullVmSandbox` managed setting, plugin servers may run inside Cowork's virtual machine, and then they can't reach Chrome. Use the Desktop extension there.
 
@@ -70,7 +70,7 @@ A Mac install through the Cowork app hasn't been tested.
 
 - **Claude extension:** double-click a newer `.mcpb`. **Cowork plugin:** upload the newer `.zip` the same way. Progress in the inventory folder is kept either way. (Since 0.3.1 there's an inventory workbook. Ask Claude to build the inventory again to get one for an album done earlier. That uses the saved readings and doesn't look at the photos again.) If the bundled connection program changed, Claude says the connection needs an update and asks for her OK again before replacing it.
 - **Browser Recipes:** Chrome updates it from the store automatically.
-- **Removing the connection:** delete `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/org.openhorizonlabs.tab_recipes.json` and the folder `~/Library/Application Support/Fairy Goodmothers/browser-connection`. If Claude replaced an earlier Browser Recipes connection file, a copy is in that folder's `backups/`.
+- **Removing the connection:** delete `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/org.openhorizonlabs.tab_recipes.json` and the folder `~/Library/Application Support/Fairy Goodmothers/browser-connection`. On Windows: delete the registry key `HKEY_CURRENT_USER\Software\Google\Chrome\NativeMessagingHosts\org.openhorizonlabs.tab_recipes` and the folder `%LOCALAPPDATA%\Fairy Goodmothers\browser-connection`. If Claude replaced an earlier Browser Recipes connection, a copy is in that folder's `backups/`.
 
 ## For maintainers
 
@@ -104,4 +104,4 @@ python3 -m unittest discover -s tests
 
 `tests/test_browser_onboarding.py` covers every setup stage. It also runs the bundled connection program the way Chrome would, against a simulated extension.
 
-**Still pending:** an end-to-end install on a real Mac, in Claude Desktop and in Cowork, signed in to Google, with the store-published extension.
+**Still pending:** an end-to-end install on a real Mac and a Windows PC, in Claude Desktop and in Cowork, signed in to Google, with the store-published extension.
