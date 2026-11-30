@@ -45,25 +45,14 @@ class PluginBundleTest(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def launch(self, data_dir, extra_env=None):
-        config = self.manifest["mcpServers"]["fairy-goodmothers"]
-        variables = {"CLAUDE_PLUGIN_ROOT": str(self.installed), "user_config.inventory_folder": str(data_dir)}
-        command = [sys.executable if config["command"] == "python3" else config["command"]]
-        command += [substitute(a, variables) for a in config["args"]]
-        env = {k: substitute(v, variables) for k, v in config.get("env", {}).items()}
-        env.update(extra_env or {})
-        client = McpStdioClient(env=env, command=command)
-        self.addCleanup(client.close)
-        return client
-
-    def test_layout_has_skills_agent_server_and_no_private_files(self):
+    def test_layout_is_skills_and_agent_only_with_no_private_files(self):
         names = set(zipfile.ZipFile(self.bundle).namelist())
-        for name in (".claude-plugin/plugin.json", "README.md", "LICENSE", "store-identity.json",
+        for name in (".claude-plugin/plugin.json", "README.md", "LICENSE",
                      "skills/inventory/SKILL.md", "skills/update-sheet/SKILL.md", "skills/get-started/SKILL.md",
-                     "agents/photo-reader.md",
-                     "server/fgm_server.py", "server/incremental_state.py", "server/enrichment.py",
-                     "server/fgm/tools.py", "server/vendor/browser_recipes/browser-recipes"):
+                     "agents/photo-reader.md"):
             self.assertIn(name, names)
+        self.assertFalse([n for n in names if n.startswith("server/") or n.endswith(".mcpb")],
+                         "the tools come from the Desktop extension, not the plugin")
         self.assertNotIn("manifest.json", names, "the Desktop manifest belongs only in the .mcpb")
         self.assertFalse([n for n in names if "private" in n or n.endswith((".csv", ".xlsx", ".sqlite3", ".pyc"))])
         self.assertFalse([n for n in names if "neo_album" in n], "no bulk album download in the plugin")
@@ -72,8 +61,8 @@ class PluginBundleTest(unittest.TestCase):
         desktop = json.loads((ROOT / "desktop" / "manifest.json").read_text())
         self.assertEqual(self.manifest["name"], "fairy-goodmothers")
         self.assertEqual(self.manifest["version"], desktop["version"])
-        args = self.manifest["mcpServers"]["fairy-goodmothers"]["args"]
-        self.assertEqual(args, ["${CLAUDE_PLUGIN_ROOT}/server/fgm_server.py"])
+        self.assertNotIn("mcpServers", self.manifest, "a plugin can't carry a uv server; the extension provides it")
+        self.assertEqual(desktop["server"]["type"], "uv")
 
     def test_skills_and_agent_have_names_and_trigger_descriptions(self):
         for skill in ("get-started", "inventory", "update-sheet"):
@@ -108,28 +97,3 @@ class PluginBundleTest(unittest.TestCase):
             self.assertIn(f'"{stage}"', source, f"get-started names a stage the server never reports: {stage}")
         self.assertIn('"ready"', source)
 
-    def test_installed_server_runs_one_photo_end_to_end(self):
-        data = self.tmp / "inventory-p"
-        client = self.launch(data, {"BROWSER_RECIPES_BIN": str(FAKE_BRIDGE),
-                                    "FAKE_BRIDGE_FIXTURE": str(FIXTURES / "mcp-account-album.json"),
-                                    "FAKE_BRIDGE_LOG": str(self.tmp / "plugin-bridge.log")})
-        init = client.initialize()
-        self.assertEqual(init["serverInfo"]["version"], self.manifest["version"])
-        synced = client.call("sync_album", {"album_link": ALBUM})
-        self.assertFalse(synced["isError"], text_of(synced))
-        shown = client.call("view_photo", {"position": 1})
-        self.assertFalse(shown["isError"], text_of(shown))
-        self.assertEqual(len(images_of(shown)), 1)
-        saved = client.call("save_observation", {"position": 1, "photo_type": "both_tags", "decision": "item", "inventory_number": "7001",
-                                                 "role": "tag", "association": "confirmed"})
-        self.assertFalse(saved["isError"], text_of(saved))
-        built = client.call("build_inventory_csv", {"enrich": False})
-        self.assertFalse(built["isError"], text_of(built))
-        self.assertIn(str(data), built["structuredContent"]["file"])
-        directions = client.call("sheet_directions")
-        self.assertFalse(directions["isError"], text_of(directions))
-        self.assertTrue((data / "Google Sheets directions.md").exists())
-
-
-if __name__ == "__main__":
-    unittest.main()

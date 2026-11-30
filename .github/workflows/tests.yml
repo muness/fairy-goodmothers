@@ -16,6 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6  # the extension's server starts through `uv run`, as Claude starts it
       - run: python -m unittest discover -s tests
 
   # Emily's computer: Windows on x86. Runs the Windows setup tests, including a real per-user registry entry,
@@ -27,5 +28,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
       - working-directory: tests
-        run: python -m unittest -v test_browser_onboarding.WindowsSetupTest test_browser_onboarding.RealWindowsTest
+        run: python -m unittest -v test_browser_onboarding.WindowsSetupTest test_browser_onboarding.RealWindowsTest test_mcpb_bundle
