@@ -256,6 +256,12 @@ class DesktopServerTest(unittest.TestCase):
         self.assertEqual((result["listed_now"], result["new"], result["known"]), (3, 2, 6))
         self.assertTrue(any("weren't in this listing" in n for n in result["notes"]))
 
+    def test_sync_without_a_link_continues_the_album_in_progress(self):
+        self.sync(self.server())
+        again = self.server().call("sync_album", {})
+        self.assertFalse(again["isError"], text_of(again))
+        self.assertEqual(again["structuredContent"]["known"], 4)
+
     def test_conflicting_readings_are_flagged_not_overwritten(self):
         client = self.server()
         self.sync(client)
