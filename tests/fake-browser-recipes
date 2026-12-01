@@ -42,7 +42,9 @@ def fetch(args):
             open(marker, "w").close()
             return {"error": {"code": "TARGET_UNAVAILABLE", "message": "No visible tile with that href."}}
     if photo_id in os.environ.get("FAKE_BRIDGE_FETCH_FAIL", "").split(","):
-        return {"error": {"code": "IMAGE_UNAVAILABLE", "message": "The tile has no rendered image."}}
+        return {"error": {"code": "IMAGE_UNAVAILABLE", "message": "The page did not render exactly one readable image "
+                          "for that link." + (f" ({os.environ['FAKE_BRIDGE_FETCH_REASON']})"
+                                              if os.environ.get("FAKE_BRIDGE_FETCH_REASON") else "")}}
     picture = os.environ.get("FAKE_BRIDGE_IMAGE")
     data = open(picture, "rb").read() if picture else TINY_JPEG
     return {"result": {"runId": "run-fetch", "adapterId": "google-photos", "outputs": {"image": {

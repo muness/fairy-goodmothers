@@ -227,6 +227,15 @@ class DesktopServerTest(unittest.TestCase):
         self.do_photo(client, 2, decision="no_inventory")
         self.assertEqual(self.fetches("SYNTH-B2"), 2)
 
+    def test_picture_failure_keeps_the_browsers_reason(self):
+        client = self.server(FAKE_BRIDGE_FETCH_FAIL="SYNTH-B3", FAKE_BRIDGE_FETCH_REASON="the photo tile has no picture yet")
+        self.sync(client)
+        failed = client.call("view_photo", {"position": 3})
+        self.assertTrue(failed["isError"])
+        self.assertIn("IMAGE_UNAVAILABLE: the photo tile has no picture yet", text_of(failed))
+        todo = self.ok(client.call("list_pending"))["structuredContent"]
+        self.assertIn("no picture yet", next(p for p in todo["photos"] if p["position"] == 3)["last_error"])
+
     def test_picture_not_rendered_counts_as_failure(self):
         client = self.server(FAKE_BRIDGE_FETCH_FAIL="SYNTH-B3")
         self.sync(client)
