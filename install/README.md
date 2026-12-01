@@ -1,6 +1,6 @@
 # Install the Fairy Goodmothers donation intake
 
-> **Browser Recipes is in the Chrome Web Store** as an unlisted extension ([listing](https://chromewebstore.google.com/detail/lgddpblpdcbipdfbpnchigiiphakkohd)). Version 0.2.0 is published: it covers the album and, with its Google Docs and Google Drive recipes, downloads the charity's Excel file from Drive. Chrome updates an earlier install on its own.
+> **Browser Recipes is in the Chrome Web Store** as an unlisted extension ([listing](https://chromewebstore.google.com/detail/lgddpblpdcbipdfbpnchigiiphakkohd)). Version 0.3.0 is published: it reads the whole album by scrolling it, downloads each photo in the extension's background, and, with its Google Docs and Google Drive recipes, downloads the charity's Excel file from Drive. Chrome updates an earlier install on its own.
 
 A volunteer needs two normal installs, one in Claude and one in Chrome. Claude walks her through the Chrome one from the same chat. There's no Terminal, no files to edit, and nothing to load by hand.
 
@@ -8,8 +8,8 @@ For Claude, pick **one** file, depending on where she works:
 
 | File | Use it in | What it is |
 | --- | --- | --- |
-| [`fairy-goodmothers-plugin-0.3.13.zip`](fairy-goodmothers-plugin-0.3.13.zip) | **Cowork** | The Claude plugin: the get-started, inventory and update-sheet skills, a `photo-reader` agent that reads each photo's tags on Sonnet, and the tools. A small start script finds or downloads uv (the version and checksums Claude Desktop pins), and uv runs the tools on its own Python |
-| [`fairy-goodmothers-0.3.13.mcpb`](fairy-goodmothers-0.3.13.mcpb) | **Claude Desktop chats** | The Claude Desktop extension: the same tools. Claude runs them on its own uv and Python (server type `uv`) |
+| [`fairy-goodmothers-plugin-0.3.14.zip`](fairy-goodmothers-plugin-0.3.14.zip) | **Cowork** | The Claude plugin: the get-started, inventory and update-sheet skills, a `photo-reader` agent that reads each photo's tags on Sonnet, and the tools. A small start script finds or downloads uv (the version and checksums Claude Desktop pins), and uv runs the tools on its own Python |
+| [`fairy-goodmothers-0.3.14.mcpb`](fairy-goodmothers-0.3.14.mcpb) | **Claude Desktop chats** | The Claude Desktop extension: the same tools. Claude runs them on its own uv and Python (server type `uv`) |
 | [`SHA256SUMS`](SHA256SUMS) | | Checksums. Run `shasum -a 256 -c SHA256SUMS` here to check a download |
 
 Both include the Browser Recipes connection program from [open-horizon-labs/browser-recipes @ `aef8dab`](https://github.com/open-horizon-labs/browser-recipes/commit/aef8daba1459ec9c83a402653ab2d19323f22034) (Apache-2.0). The project itself is Apache-2.0 ([LICENSE](../LICENSE)). To download a file, open it on GitHub and choose **Download raw file**.
@@ -22,8 +22,8 @@ You need a Mac or a Windows PC with Google Chrome and Claude Desktop, signed in 
 
 1. **Install in Claude:**
    - **The plugin (Cowork), from the marketplace.** In the Claude desktop app, go to **Customize → Plugins → Add marketplace**, type `muness/fairy-goodmothers`, and install **fairy-goodmothers**. Turning on **Sync automatically** for that marketplace brings later fixes without another install. Then start a Cowork task and say "Help me get started with Fairy Goodmothers": the `get-started` skill walks her through setup as numbered steps.
-   - **The plugin (Cowork), from the file.** Instead of the marketplace: **Customize → Plugins → Add → Upload plugin**, and choose `fairy-goodmothers-plugin-0.3.13.zip`. Run the inventory in a Cowork task on her own computer: the tools run there, outside Cowork's virtual machine, and that's how they reach Chrome. The first start downloads uv and a Python, so it needs an internet connection.
-   - **Claude Desktop chats (extension).** Download `fairy-goodmothers-0.3.13.mcpb` from this folder on GitHub (open it, then **Download raw file**), double-click it, and click **Install** in Claude. Keep the suggested inventory folder (`Documents/Fairy Goodmothers`) or pick another.
+   - **The plugin (Cowork), from the file.** Instead of the marketplace: **Customize → Plugins → Add → Upload plugin**, and choose `fairy-goodmothers-plugin-0.3.14.zip`. Run the inventory in a Cowork task on her own computer: the tools run there, outside Cowork's virtual machine, and that's how they reach Chrome. The first start downloads uv and a Python, so it needs an internet connection.
+   - **Claude Desktop chats (extension).** Download `fairy-goodmothers-0.3.14.mcpb` from this folder on GitHub (open it, then **Download raw file**), double-click it, and click **Install** in Claude. Keep the suggested inventory folder (`Documents/Fairy Goodmothers`) or pick another.
 2. **Start with the album link.** In Cowork, type `/fairy-goodmothers:inventory` followed by the album link, or just paste the link and ask Claude to catalog the album. In a Desktop chat, say:
 
    > Catalog this donation album: https://photos.google.com/share/…

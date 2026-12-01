@@ -27,7 +27,15 @@ Call `list_pending`. Then take the pending photos in order, one at a time:
 2. Save its observation with `save_observation` right away, before sending the next photo:
    - Copy `photo_type`, `decision`, the printed values, `role`, `uncertain_fields`, `unreadable_fields`, `field_sources`, `other_observations` and `note` as returned. Never add or "fix" a value the reader didn't report.
    - The photo type decides the route. A `both_tags` photo (the Fairy Goodmothers number tag and the maker's tag together) goes into the inventory as an `item`; its `item_key` is the inventory number. Every other photo (one tag only, a dress or rack, anything else) is `not_processable`: it's saved with its type and note, and nothing from it goes into the inventory. Don't link it to a dress.
-3. If the reader reports a `load_error`, save nothing. The photo stays on the to-do list. Move on and try it again at the end. If the error says the photo isn't loaded in the grid, ask her to scroll to it in Chrome.
+3. If the reader reports a `load_error`, save nothing. The photo stays on the to-do list. Move on and try it again at the end: Browser Recipes scrolls the album to a photo by itself, so a second try often works. The error ends with Browser Recipes' own reason in parentheses; keep it in mind for the next step.
+
+If a photo fails again, or several photos in a row fail with `IMAGE_UNAVAILABLE` or `TARGET_UNAVAILABLE` (for example "the photo tile has no picture yet"), Chrome probably isn't drawing the album page: it pauses a page whose window is minimized or covered, and pictures then never load. Before asking her, use what this task has, in this order:
+
+- **If you can control Chrome** (Claude in Chrome tools are connected): use them only on the album tab. Bring it to the front, close a full-size photo if one is open, and scroll the grid to the photo (photo N of M, counting from the top). Then try the photo again. Don't read or save photos through those tools: photos are read only through `view_photo`.
+- **If you can see the screen** (computer use is on; it can look at Chrome but not click or scroll in it): take one look at what Chrome shows, then tell her the single thing to change, such as "the album window is behind Claude", "a photo is open full-size", or "Google is asking you to sign in".
+- **Otherwise ask her:** put the Chrome window with the album next to Claude so both are visible (not minimized or behind Claude), close any photo that's open full-size, and scroll slowly to photo N. Tell her to say "done", then try the photo again.
+
+Never ask her to turn on computer use or Claude in Chrome just for this. Asking her to put the album window in view is simpler.
 
 Send one photo per reader, and wait for its answer before sending the next, so every photo is saved before another is viewed. Don't send a photo again once its observation is saved. If the `photo-reader` agent isn't available in this app, or it answers that it has no `view_photo` tool, stop using it for this session: view each photo yourself with `view_photo` and save it before the next one.
 

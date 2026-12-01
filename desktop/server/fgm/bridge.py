@@ -181,13 +181,20 @@ FETCH_ERRORS = {
     "AMBIGUOUS_TARGET": "The album grid shows that photo twice. Reload the album page and try again.",
     "PATH_NOT_ALLOWED": "The browser tab isn't showing this album any more. Open the album link again in grid view.",
     "ORIGIN_CHANGED": "The browser tab left the album while the photo was loading. Open the album again and retry.",
-    "IMAGE_UNAVAILABLE": "Google Photos hasn't shown that photo's picture yet (or asked to sign in). Scroll to it, "
-                         "wait for it to appear, and try again.",
+    "IMAGE_UNAVAILABLE": "Google Photos hasn't drawn that photo's picture in the album tab (or asked to sign in). "
+                         "Chrome pauses a page whose window is minimized or covered, so keep the album window in "
+                         "view, scroll to the photo, and try again.",
     "OUTPUT_TOO_LARGE": "That picture is larger than the browser connection allows.",
     "MEDIA_NOT_ALLOWED": "The picture comes from an address Browser Recipes doesn't allow for Google Photos.",
     "OPERATION_DISABLED": "Browser Recipes isn't allowed to read pictures on photos.google.com. In Browser Recipes "
                           "settings, turn on \"Read documents and attachments\" for photos.google.com.",
 }
+
+
+def fetch_reason(text):
+    """The short phrase Browser Recipes (0.3.0 and later) adds to a failed photo, saying which check failed."""
+    found = re.search(r"\(([a-z0-9 ,'-]{1,120})\)\s*$", text, re.IGNORECASE)
+    return found.group(1) if found else None
 
 
 def fetch_photo(cli, tab_id, photo_url):
@@ -203,7 +210,8 @@ def fetch_photo(cli, tab_id, photo_url):
         text = str(error)
         for code, explanation in FETCH_ERRORS.items():
             if code in text:
-                raise BridgeError(f"{explanation} ({code})")
+                reason = fetch_reason(text)
+                raise BridgeError(f"{explanation} ({code}" + (f": {reason})" if reason else ")"))
         try:
             catalog = call(cli, "catalog", {})
         except BridgeError:
